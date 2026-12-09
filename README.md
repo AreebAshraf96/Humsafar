@@ -52,3 +52,7 @@ All ride browsing and shared-trip viewing require sign-in. A shared link is pres
 Web location updates can pause when the phone locks or the browser is backgrounded. The app shows the age of the last received location. This website is not an emergency service.
 
 Legacy `drizzle/`, `db/` and `lib/store.ts` files are retained only for recovering/exporting old D1 records. The running ride API no longer imports them. This change does not automatically copy historical D1 data into Supabase. Preserve a D1 export and map legacy profile IDs to real Supabase user IDs before cutover; do not retire D1 until records are reconciled.
+
+## Docker assignment
+
+The coursework deployment, isolated request demo, Compose services, and evidence command sequence are documented in [DOCKER-ASSIGNMENT-GUIDE.md](DOCKER-ASSIGNMENT-GUIDE.md). Open /assignment in the Docker deployment to demonstrate request submission, listing, and status updates without changing production Supabase records.

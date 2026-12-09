@@ -1,0 +1,17 @@
+node_modules
+.git
+.next
+.vinext
+.wrangler
+.sites-runtime
+.venv
+verification-model/models
+verification-model/.venv
+verification-model/__pycache__
+*.sqlite
+*.sqlite3
+*.db
+.env
+.env.*
+!.env.example
+npm-debug.log*

@@ -31,6 +31,7 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 !.env.example
+!.env.docker.example
 
 # vercel
 .vercel
@@ -61,6 +62,7 @@ next-env.d.ts
 .env
 .env.*
 !.env.example
+!.env.docker.example
 
 # Temporary files
 supabase/.temp/
