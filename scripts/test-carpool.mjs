@@ -56,6 +56,8 @@ try {
  await rpc(driver,'status',{id:ride.id,status:'arrived'});
  await rpc(driver,'status',{id:ride.id,status:'started'});
  await denied(()=>rpc(waiting,'share',{id:ride.id}),'42501');
+ const passengerBooking=(await rpc(approved,'detail',{id:ride.id})).booking;
+ await rpc(driver,'passengerProgress',{id:ride.id,bookingId:passengerBooking.id,journeyStatus:'picked_up',expectedProgressVersion:passengerBooking.progress_version});
  await denied(()=>rpc(approved,'cancelBooking',{id:ride.id}),'22023');
  let share=await rpc(approved,'share',{id:ride.id});
  await denied(()=>rpc(null,'track',{token:share.token}),'42501');
@@ -63,7 +65,7 @@ try {
  check(tracking.lat===24.85&&!tracking.phone&&!tracking.passengers,'logged-in trusted contact sees minimum trip data');
  await rpc(approved,'revokeShare',{id:ride.id});await denied(()=>rpc(waiting,'track',{token:share.token}),'P0002');
  share=await rpc(approved,'share',{id:ride.id});await db.exec('update public.shares set expires=0');await denied(()=>rpc(waiting,'track',{token:share.token}),'P0002');
- share=await rpc(approved,'share',{id:ride.id});await rpc(driver,'status',{id:ride.id,status:'ended'});await denied(()=>rpc(waiting,'track',{token:share.token}),'P0002');
+ share=await rpc(approved,'share',{id:ride.id});const onboard=(await rpc(approved,'detail',{id:ride.id})).booking;await rpc(driver,'passengerProgress',{id:ride.id,bookingId:onboard.id,journeyStatus:'dropped_off',expectedProgressVersion:onboard.progress_version});await rpc(driver,'status',{id:ride.id,status:'ended'});await denied(()=>rpc(waiting,'track',{token:share.token}),'P0002');
  const ended=(await db.query('select lat,lng,sharing from public.rides where id=$1',[ride.id])).rows[0];check(ended.lat===null&&ended.lng===null&&!ended.sharing,'ending removes location');
  await denied(()=>rpc(driver,'location',{id:ride.id,lat:24.85,lng:67.03,accuracy:10}),'22023');
  await rpc(driver,'create',{...listing,days:[1,3,5]});

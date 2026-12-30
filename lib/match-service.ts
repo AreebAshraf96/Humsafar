@@ -67,7 +67,7 @@ export async function confirmedPassengerPlan(request:Request,id:string){
 }
 async function passengerPlan(request:Request,id:string,bookingId?:string){
  const detail=await supabaseRpc(request,'humsafar_api',{p_action:'detail',p_input:{id}});if(!detail.own)throw new ApiError('Only the driver can preview passenger stops.',403);
- const ride=detail.ride as MatchRide,requests=detail.requests as {id:string;status:string;pickup_point?:unknown;dropoff_point?:unknown}[];
+ const ride=detail.ride as MatchRide,requests=detail.requests as {id:string;name?:string;status:string;journey_status?:string;progress_version?:number;picked_up_at?:number|null;dropped_off_at?:number|null;pickup_point?:unknown;dropoff_point?:unknown}[];
  if(bookingId&&!requests?.some(b=>b.id===bookingId&&b.status==='pending'))throw new ApiError('This request has changed.',400);
  const context=await baseline(ride);if(!context)throw new ApiError('Confirm the driver’s route endpoints first.',400);const {base,pair,planned,departure}=context;
  const stops:{point:Place;offset:number;booking:string;kind:'pickup'|'dropoff'|'via'|'anchor'}[]=orderedVia(base,planned).map((p,i)=>({...p,booking:'driver-via-'+i,kind:p.point.id.startsWith('route-anchor-')?'anchor':'via'}));
@@ -77,6 +77,18 @@ async function passengerPlan(request:Request,id:string,bookingId?:string){
  }
  const order={dropoff:0,via:1,anchor:1,pickup:2};stops.sort((a,b)=>a.offset-b.offset||order[a.kind]-order[b.kind]||a.booking.localeCompare(b.booking));
  const inserted=await drivingRoute([pair[0],...stops.map(s=>s.point),pair[1]],departure),detourSeconds=Math.max(0,inserted.duration-base.duration),detourMetres=Math.max(0,inserted.distance-base.distance),allowed=detourMetres<=driverDetourKm(ride)*1000+1;
- let at=departureMs(ride);const timed=stops.map((s,i)=>{at+=inserted.legs[i].duration*1000;return {point:s.point,label:s.point.label,kind:s.kind,booking:s.booking,at:new Date(at).toISOString()}});
- return {version:ride.version,detourSeconds,detourMetres,maxDetourKm:driverDetourKm(ride),allowed,traffic:inserted.traffic,provider:inserted.provider,calculatedAt:inserted.calculatedAt,route:inserted,coordinates:inserted.coordinates,waypoints:stops.map(s=>s.point),stops:timed.filter(s=>s.kind!=='anchor')};
+ const people=new Map((requests||[]).map(b=>[b.id,b]));
+ const allStops=stops.map(s=>({...s,name:people.get(s.booking)?.name||'Passenger',progressVersion:people.get(s.booking)?.progress_version??0}));
+ let cursor=-1,from=pair[0],lastTime=0;
+ if(!bookingId)for(const b of requests||[]){if(b.status!=='approved')continue;for(const [kind,time] of [['pickup',b.picked_up_at],['dropoff',b.dropped_off_at]] as const){const stop=allStops.find(s=>s.booking===b.id&&s.kind===kind);if(stop&&typeof time==='number'&&time>=lastTime){lastTime=time;cursor=stop.offset;from=stop.point}}}
+ const live=ride as MatchRide&{lat?:number;lng?:number;accuracy?:number;updated?:number;sharing?:number};
+ const fresh=!bookingId&&['enroute','arrived','started'].includes(ride.status)&&live.sharing===1&&typeof live.updated==='number'&&Date.now()-live.updated<=45000&&live.updated<=Date.now()+10000&&typeof live.accuracy==='number'&&live.accuracy<=200&&live.accuracy>=0&&typeof live.lat==='number'&&typeof live.lng==='number';
+ if(fresh){try{from=validatePlace({...pair[0],id:'driver-current',label:'Last shared driver position',lat:live.lat,lng:live.lng});cursor=Math.max(cursor,projections(from,base.coordinates).sort((a,b)=>a.distance-b.distance)[0].offset)}catch{/* Keep the last confirmed stop when a location cannot be used. */}}
+ const remaining=bookingId?allStops:allStops.filter(s=>{if(s.kind==='anchor'||s.kind==='via')return s.offset>cursor+1;const b=people.get(s.booking);return s.kind==='pickup'?(b?.journey_status||'waiting')==='waiting':b?.journey_status!=='dropped_off'});
+ const active=['enroute','arrived','started'].includes(ride.status),routeDeparture=!bookingId&&active?new Date().toISOString():departure;
+ const route=bookingId||(!lastTime&&!fresh)?inserted:await drivingRoute([from,...remaining.map(s=>s.point),pair[1]],routeDeparture);
+ let at=!bookingId&&active?Date.now():departureMs(ride);
+ const timed=remaining.map((s,i)=>{at+=route.legs[i].duration*1000;return {point:s.point,label:s.point.label,kind:s.kind,booking:s.booking,name:s.name,progressVersion:s.progressVersion,at:new Date(at).toISOString()}});
+ const nextIndex=remaining.findIndex(s=>s.kind==='pickup'||s.kind==='dropoff'),nextStop=nextIndex>=0?timed[nextIndex]:null;
+ return {version:ride.version,progressSupported:(requests||[]).filter(b=>b.status==='approved').every(b=>typeof b.progress_version==='number'),detourSeconds,detourMetres,maxDetourKm:driverDetourKm(ride),allowed,traffic:route.traffic,provider:route.provider,calculatedAt:route.calculatedAt,from,nextStop,navigationWaypoints:(nextIndex>=0?remaining.slice(0,nextIndex):remaining).map(s=>s.point),route,coordinates:route.coordinates,waypoints:remaining.map(s=>s.point),stops:timed.filter(s=>s.kind!=='anchor')};
 }

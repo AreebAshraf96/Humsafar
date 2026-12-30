@@ -1,7 +1,9 @@
 import type {Place} from './locations';
 import type {RouteMatch,DrivingRoute} from './route-matching';
 export type Person={name:string;gender:string};
-export type Booking={pickup_point?:Place|null;dropoff_point?:Place|null;offered_fare?:number|null;match_estimate?:RouteMatch|null;id:string;status:string;message:string;reply:string};
+export type PassengerJourney='waiting'|'picked_up'|'dropped_off';
+export const passengerJourneyLabels:Record<PassengerJourney,string>={waiting:'Waiting for pickup',picked_up:'Picked up',dropped_off:'Dropped off'};
+export type Booking={journey_status?:PassengerJourney;progress_version?:number;picked_up_at?:number|null;dropped_off_at?:number|null;pickup_point?:Place|null;dropoff_point?:Place|null;offered_fare?:number|null;match_estimate?:RouteMatch|null;id:string;status:string;message:string;reply:string};
 export type Ride={route_plan?:DrivingRoute|null;match?:RouteMatch;max_detour_minutes?:number;id:string;origin_point?:string|null;destination_point?:string|null;driver:string;origin:string;destination:string;stops:string;date:string;time:string;seats:number;car:string;fare:number|null;notes:string;pickup:string;dropoff:string;status:string;version:number;driverName:string;driverGender:string;occupied:number;passengers?:Person[];booking?:Booking|null;plate?:string;phone?:string;lat?:number|null;lng?:number|null;accuracy?:number;updated?:number|null;sharing?:number};
 export type TripDetail={ride:Ride;own:boolean;booking:Booking|null;passengers:Person[];requests:(Person&Booking&{phone:string})[]};
 export const tripLabels:Record<string,string>={scheduled:'Scheduled',enroute:'On the way to pickup',arrived:'At pickup',started:'Trip in progress',ended:'Completed',cancelled:'Cancelled',pending:'Waiting for driver',approved:'Seat confirmed',declined:'Request declined'};

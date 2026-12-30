@@ -29,4 +29,4 @@ Passenger directions use their agreed drop-off, rather than the driver's final d
 
 ## Scope
 
-Distance priority applies to checked search candidates; load all pages to compare them. Search estimates each request against the driver's chosen route; combined passenger stops are rechecked before approval. Seats are reserved for the whole journey and trip progress is still shared by the whole car, with no per-passenger boarding/completion state. Live directions omit stops behind the last routed GPS position; they do not record proof that a passenger was collected. No database migration is required for these changes.
+Distance priority applies to checked search candidates; load all pages to compare them. Search estimates each request against the driver's chosen route; combined passenger stops are rechecked before approval. Seats are reserved for the whole journey. The subsequent individual-progress update adds driver-confirmed pickup/drop-off state and routes to the next uncompleted stop; GPS alone never completes a passenger stop. That update requires `202611170005_passenger_progress.sql`; see `PASSENGER_PROGRESS.md`.

@@ -1,5 +1,9 @@
 # Supabase setup and release sequence
 
+## Individual passenger progress
+
+The pickup/drop-off feature requires `202611170005_passenger_progress.sql`, after `202611170004_route_matching.sql`. It adds per-passenger waiting/picked-up/dropped-off state, timestamps and an independent progress version. The migration is transactional and keeps browser table grants revoked. See `PASSENGER_PROGRESS.md` for activation status, driver controls and verification.
+
 ## Auth configuration
 
 1. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in `.env.local` and the hosting environment. The latter accepts a public/publishable key or legacy anon key. Never use a service-role key in browser variables.

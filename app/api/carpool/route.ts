@@ -13,7 +13,7 @@ const json = (data: unknown, status = 200) => Response.json(data, {
   status, headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' },
 });
 const readActions = new Set(['me', 'rides', 'trips', 'detail']);
-const writeActions = new Set(['profile', 'create', 'request', 'approve', 'decline', 'cancelBooking', 'seats', 'status', 'location', 'share', 'revokeShare', 'track']);
+const writeActions = new Set(['profile', 'create', 'request', 'approve', 'decline', 'cancelBooking', 'seats', 'status', 'location', 'passengerProgress', 'share', 'revokeShare', 'track']);
 
 function failure(error: unknown) {
   if (error instanceof ApiError) return json({ error: error.message }, error.status);
