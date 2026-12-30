@@ -12,6 +12,8 @@ Passengers see their own current status. Drop-off ends their access to the drive
 
 The route retains every uncompleted passenger stop even if GPS passes it. GPS is not evidence of pickup or drop-off. With no fresh location, the route starts at the last confirmed passenger stop; estimates are labelled accordingly. There is no automatic physical boarding detection or automatic completion.
 
+GPS fixes recorded before the latest confirmed stop cannot rewind the route origin. Waiting passengers continue tracking their own pickup after other passengers board; an on-board passenger tracks their drop-off. A temporary GPS timeout/unavailable fix leaves the watcher active so it can recover, while permission denial still stops sharing.
+
 ## Database activation
 
 Apply `supabase/migrations/202611170005_passenger_progress.sql` after the existing route-matching migration. It adds four booking fields and replaces `humsafar_api` in one transaction. Existing bookings start with waiting status and no recorded milestone times; the migration does not invent historical pickups/drop-offs or change existing ride stages. Old completed rides remain archived and cannot be changed.
@@ -23,3 +25,4 @@ The migration is active on the configured HumSafar Supabase project. The previou
 - `node scripts/test-passenger-progress.mjs` runs real API handlers against an isolated migrated PostgreSQL database with four passengers. It checks authorization, stage/version guards, illegal transitions, retries/timestamps, all eight stops, GPS overshoot, route advancement, finish guards and tracking privacy.
 - The full `npm test` suite includes this scenario and the previous four-passenger booking/capacity scenario.
 - Browser validation exercised the driver controls and passenger view with isolated accounts, including cancelling confirmation, four pickups, four drop-offs, refresh persistence, changing road targets, marker removal, passenger permissions and trip completion. External login/road calls were test adapters; no live accounts or bookings were created.
+- `node scripts/test-journey-routing.mjs` checks every post-stop target and origin, including pre-stop GPS fixes and individual passenger tracking. The optional `scripts/test-journey-browser.mjs` exercises publishing, all four bookings/fares/approvals, eight milestones, browser GPS loss/recovery and personal trip histories. It requires Playwright Core and a running local app; set `PLAYWRIGHT_PACKAGE_JSON` when that package is installed outside this checkout, and `JOURNEY_BROWSER_PATH` to override the Edge executable.

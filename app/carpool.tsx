@@ -66,7 +66,7 @@ export default function Carpool(){
 
  const selectedRef=useRef<string|null>(null),locationPending=useRef<Promise<ApiResult>|null>(null);
  useEffect(()=>{selectedRef.current=selected},[selected]);
- const watch=useRef<number|null>(null),lastSent=useRef(0),trackingRide=useRef<string|null>(null),versions=useRef<Record<string,string>>({});
+ const watch=useRef<number|null>(null),lastSent=useRef(0),lastLocationWarning=useRef(0),trackingRide=useRef<string|null>(null),versions=useRef<Record<string,string>>({});
 
  const refreshMe=useCallback(async()=>{const d=await api('action=me');setMe(d);return d as Me},[]);
 
@@ -142,14 +142,14 @@ export default function Carpool(){
  async function startTracking(){
   if(!detail)return;if(!navigator.geolocation){toast.error('Location is unavailable in this browser.');return}
   if(watch.current!==null){toast.error('Stop sharing your other trip first.');return}
-  const id=detail.ride.id;trackingRide.current=id;setTracking(true);setTrackingId(id);lastSent.current=0;toast.info('Allow location access when your browser asks.');
+  const id=detail.ride.id;trackingRide.current=id;setTracking(true);setTrackingId(id);lastSent.current=0;lastLocationWarning.current=0;toast.info('Allow location access when your browser asks.');
   watch.current=navigator.geolocation.watchPosition(async position=>{
    if(trackingRide.current!==id||locationPending.current||Date.now()-lastSent.current<8000)return;
    lastSent.current=Date.now();const update=api('location',{id,lat:position.coords.latitude,lng:position.coords.longitude,accuracy:position.coords.accuracy});locationPending.current=update;
    try{await update;if(trackingRide.current===id&&selectedRef.current===id)await loadDetail(id)}
    catch(e){if(trackingRide.current===id){toast.error((e as Error).message);if(watch.current!==null)navigator.geolocation.clearWatch(watch.current);watch.current=null;trackingRide.current=null;setTracking(false);setTrackingId(null)}}
    finally{if(locationPending.current===update)locationPending.current=null}
-  },error=>{if(trackingRide.current!==id)return;toast.error(error.code===1?'Location permission denied. Enable it in browser settings to share.':'Unable to get a location. Check your signal and try again.');void stopTracking()},{enableHighAccuracy:true,timeout:20000,maximumAge:5000});
+  },error=>{if(trackingRide.current!==id)return;if(error.code===1){toast.error('Location permission denied. Enable it in browser settings to share.');void stopTracking();return}if(Date.now()-lastLocationWarning.current>=30000){lastLocationWarning.current=Date.now();toast.info('Location update delayed. Keep this page open; sharing will resume when your device gets a fix.')}},{enableHighAccuracy:true,timeout:20000,maximumAge:5000});
  }
 
  if(token)return <><SharedTracker token={token} onBack={()=>{setToken('');router.replace('/');void refreshMe();void search()}}/><Toaster richColors/></>;

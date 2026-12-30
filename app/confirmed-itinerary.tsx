@@ -7,7 +7,7 @@ import {isDrivingRoute,type DrivingRoute} from '@/lib/route-matching';
 import type {TripDetail} from '@/lib/trip';
 import {tripExtraKm} from '@/lib/trip';
 type ItineraryStop={label:string;kind:string;booking:string;name:string;progressVersion:number;at:string;point:Place};
-export type ConfirmedItinerary={version:number;progressSupported:boolean;from:Place;nextStop:ItineraryStop|null;navigationWaypoints:Place[];route:DrivingRoute;coordinates:[number,number][];waypoints:Place[];detourMetres:number;stops:ItineraryStop[]};
+export type ConfirmedItinerary={version:number;lastCompletedAt:number;progressSupported:boolean;from:Place;nextStop:ItineraryStop|null;navigationWaypoints:Place[];route:DrivingRoute;coordinates:[number,number][];waypoints:Place[];detourMetres:number;stops:ItineraryStop[]};
 export function useConfirmedItinerary(detail:TripDetail,sample=false){
  const {ride,own,requests}=detail,needed=own&&!sample&&requests.some(r=>r.status==='approved')&&!['ended','cancelled'].includes(ride.status);
  const key=needed?JSON.stringify([ride.id,ride.status,ride.origin_point,ride.destination_point,ride.route_plan,requests.filter(r=>r.status==='approved').map(r=>[r.id,r.pickup_point,r.dropoff_point,r.journey_status,r.progress_version,r.picked_up_at,r.dropped_off_at])]):'';
