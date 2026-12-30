@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Humsafar — Karachi Carpool Pilot",
+  title: "Humsafar — Shared journeys",
   description: "Find and offer shared rides in Karachi. Choose your meeting points, agree your fare, and share your trip.",
   icons: {
     icon: "/favicon.svg",

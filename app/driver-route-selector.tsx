@@ -1,0 +1,16 @@
+'use client';
+import {useRef,useState} from 'react';
+import {ArrowRight,Check,Route} from 'lucide-react';
+import {apiFetch} from '@/lib/client-fetch';
+import {validSession} from '@/lib/supabase-auth';
+import type {Place} from '@/lib/locations';
+import type {RouteChoice} from '@/lib/driver-route-choice';
+export default function DriverRouteSelector({from,to,via,selected,onSelect,sampleChoices}:{from:Place|null;to:Place|null;via:(Place|null)[];selected:RouteChoice|null;onSelect:(choice:RouteChoice)=>void;sampleChoices?:RouteChoice[]}){
+ const [result,setResult]=useState<{key:string;choices:RouteChoice[]}|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');const generation=useRef(0),key=JSON.stringify([from,to,via]),choices=result?.key===key?result.choices:[];
+ async function preview(){const version=++generation.current;if(!from||!to||via.some(p=>!p)){setError('Confirm your pickup, destination and every planned stop.');return}setBusy(true);setError('');try{
+  let values:RouteChoice[];
+  if(sampleChoices)values=sampleChoices;else{const session=await validSession();if(!session)throw new Error('Sign in again to preview routes.');const form=document.querySelector<HTMLFormElement>('.driver-offer-form'),data=form?new FormData(form):null;const response=await apiFetch('/api/driver-routes',{method:'POST',headers:{Authorization:`Bearer ${session.access_token}`,'Content-Type':'application/json'},body:JSON.stringify({originPoint:from,destinationPoint:to,viaPoints:via,date:data?.get('date'),time:data?.get('time')})},60000);const body=await response.json() as {choices?:RouteChoice[];error?:string};if(!response.ok||!body.choices?.length)throw new Error(body.error||'No road routes are available for these points.');values=body.choices}
+  if(version===generation.current){setResult({key,choices:values});onSelect(values[0])}
+ }catch(e){if(version===generation.current)setError((e as Error).message)}finally{if(version===generation.current)setBusy(false)}}
+ return <section className="driver-route-selector"><div className="trip-section-heading"><h2><Route size={16}/>Choose your road route</h2></div><p className="trip-small-note">Your passenger matches follow this route. Alternatives appear when the routing provider finds them.</p><button type="button" className="journey-secondary" disabled={busy||!from||!to||via.some(v=>!v)} onClick={()=>void preview()}>{busy?'Finding road routes…':choices.length?'Refresh route choices':'Preview road routes'}<ArrowRight size={16}/></button>{error&&<p className="journey-error" role="alert">{error}</p>}<div className="driver-route-choices">{choices.map(choice=><button type="button" key={choice.id} aria-pressed={selected?.id===choice.id} onClick={()=>onSelect(choice)}><span className="driver-route-radio">{selected?.id===choice.id&&<Check size={13}/>}</span><span><strong>{choice.label}</strong><small>{(choice.route.distance/1000).toFixed(1)} km · about {Math.ceil(choice.route.duration/60)} min</small></span><Route size={20}/></button>)}</div>{selected&&<p className="trip-small-note">Selected path shown on the map · {selected.route.provider==='mapbox'?'© Mapbox':'OSRM / FOSSGIS'} · © OpenStreetMap. <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noreferrer">Improve this map</a></p>}</section>;
+}

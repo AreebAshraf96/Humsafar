@@ -1,4 +1,5 @@
 'use client';
+import AuthLoading from './auth/auth-loading';
 import { useEffect, useState, type ReactNode } from 'react';
 import { authRequest, saveSession, validSession } from '@/lib/supabase-auth';
 
@@ -31,6 +32,6 @@ export default function LoginGate({ children }: { children: ReactNode }) {
     window.addEventListener('storage', onStorage);
     return () => { active = false; window.removeEventListener('storage', onStorage); };
   }, []);
-  if (!ready) return <main className="auth-loading" aria-live="polite"><div className="brand">humsafar</div><p>{error || 'Checking your secure session…'}</p>{error && <a className="primary" href="/auth">Sign in again</a>}</main>;
+  if (!ready) return <AuthLoading error={error}/>;
   return children;
 }

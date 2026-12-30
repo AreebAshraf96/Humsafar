@@ -1,1 +1,1 @@
-{"version":"untrained","trained":false,"features":["detourMinutes","pickupOffsetKm","dropoffOffsetKm","journeyMinutes"],"mean":[0,0,0,0],"scale":[1,1,1,1],"weights":[0,0,0,0],"intercept":0}
+{"version":"untrained","trained":false,"features":["detourKm","pickupAccessKm","dropoffAccessKm","pickupAlongRouteKm"],"mean":[0,0,0,0],"scale":[1,1,1,1],"weights":[0,0,0,0],"intercept":0}

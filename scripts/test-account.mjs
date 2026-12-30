@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {loadTs} from './testing/load-ts.mjs';
+const {accountDestination,normalizeProfile,friendlyAuthError}=await loadTs('lib/account.ts');
+const id='00000000-0000-4000-8000-000000000001';
+for(const [input,expected] of [['/','/'],['/?view=driver','/?view=driver'],['/?view=profile','/?view=profile'],['/?view=trips','/?view=trips'],['/?chat='+id,'/?chat='+id],['/#trip=private-token_123','/#trip=private-token_123'],['/?unrecognized=1','/']])assert.equal(accountDestination(input),expected);
+for(const value of [null,'https://evil.invalid','//evil.invalid','/\\evil.invalid','/auth','/?view=offer','/?chat=not-an-id','/#trip='+('x'.repeat(129)),'/\n//evil.invalid','javascript:alert(1)'])assert.equal(accountDestination(value),'/');
+for(const phone of ['0300 1234567','+923001234567','923001234567','00923001234567','(0300) 123-4567'])assert.deepEqual(normalizeProfile({name:' Sana ',phone,gender:'Not specified'}),{name:'Sana',phone:'+923001234567',gender:'Not specified'});
+assert.equal(normalizeProfile({name:'عریب',phone:'',gender:'Man'}).name,'عریب');
+for(const patch of [{name:''},{name:'x'.repeat(61)},{phone:'12345'},{phone:'+15551234567'},{gender:'invalid'}])assert.throws(()=>normalizeProfile({name:'Sample',phone:'',gender:'Not specified',...patch}));
+assert.match(friendlyAuthError(new Error('Invalid login credentials')),/don’t match/);assert.match(friendlyAuthError(new Error('Email not confirmed')),/Confirm your email/);assert.match(friendlyAuthError(new Error('over_email_send_rate_limit')),/Too many/);assert.match(friendlyAuthError(new Error('Failed to fetch')),/connection/);assert.ok(!friendlyAuthError(new Error('Supabase is not configured.')).includes('Supabase'));
+console.log('Account checks passed: safe private-trip/chat/driver/profile returns, external redirect rejection, profile normalization, Pakistani phone formats, optional fields and readable auth errors.');

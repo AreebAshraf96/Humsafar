@@ -69,7 +69,7 @@ async function handlePOST(request: Request) {
       const requests=detail.requests as {id:string;pickup_point?:unknown}[]|undefined;
       if(requests?.some(b=>b.pickup_point)){
         const plan=await approvalPlan(request,input.id,input.bookingId);
-        if(!plan.allowed)throw new ApiError('The combined passenger route exceeds your total detour allowance. Decline this request or agree different meeting points.',400);
+        if(!plan.allowed)throw new ApiError('The combined passenger route exceeds your extra-kilometre allowance. Decline this request or agree different meeting points.',400);
         input={...input,expectedVersion:plan.version};
       }
     }

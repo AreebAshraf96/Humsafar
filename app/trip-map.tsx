@@ -15,7 +15,7 @@ export function useTripDirections(ride?:TrackingTrip,sample?:RoadRoute){
   const c=latest.current;if(!c.from||!c.target||!c.identity||running.current||sampleRef.current)return;
   running.current=true;setBusy(true);const controller=new AbortController();abort.current=controller;
   try{const session=await validSession();if(controller.signal.aborted)return;if(!session)throw new Error('Sign in again to load directions.');
-   const query=new URLSearchParams({fromLat:String(c.from.lat),fromLng:String(c.from.lng),toLat:String(c.target.lat),toLng:String(c.target.lng)});
+   const query=new URLSearchParams({fromLat:String(c.from.lat),fromLng:String(c.from.lng),toLat:String(c.target.lat),toLng:String(c.target.lng),...(c.via.length?{via:JSON.stringify(c.via)}:{})});
    const response=await apiFetch('/api/road-route?'+query,{signal:controller.signal,headers:{Authorization:`Bearer ${session.access_token}`}});
    const data=await response.json() as {route:RoadRoute;error?:string};if(!response.ok)throw new Error(data.error||'Directions could not update.');
    if(!controller.signal.aborted&&latest.current.identity===c.identity){setResult({identity:c.identity,route:data.route,calculated:Date.now()});setFailure(null)}

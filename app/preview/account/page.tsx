@@ -1,0 +1,17 @@
+'use client';
+import {useState,type FormEvent} from 'react';
+import {useRouter} from 'next/navigation';
+import AuthScreen,{type AuthMode,type AuthSuccess} from '../../auth/auth-screen';
+import ProfileScreen from '../../profile-screen';
+import PreviewHeader from '../header';
+import type {AccountProfile} from '@/lib/account';
+const sample={name:'Sana Khan',phone:'',gender:'Not specified'};
+export default function Page(){
+ const router=useRouter();
+ const [view,setView]=useState<'auth'|'profile'>('auth'),[mode,setMode]=useState<AuthMode>('login'),[email,setEmail]=useState(''),[success,setSuccess]=useState<AuthSuccess>(null),[notice,setNotice]=useState(''),[profile,setProfile]=useState<AccountProfile|null>(sample),[status,setStatus]=useState('not_submitted'),[message,setMessage]=useState('');
+ function change(value:AuthMode){setView('auth');setMode(value);setSuccess(null);setNotice('');setMessage('')}
+ async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();if(mode==='signup'){setSuccess('signup');setNotice('Preview confirmation screen. No account was created and no email was sent.')}else if(mode==='recover'){setSuccess('recover');setNotice('Preview reset screen. No password reset email was sent.')}else if(mode==='update'){setSuccess('updated');setNotice('Preview only. No password was changed.')}else{setView('profile');setMessage('Sample account — you have not signed in to a real account.')}}
+ return <div className="account-preview"><PreviewHeader active="account"/><nav className="account-preview-controls" aria-label="Account preview screens"><span>Design preview · no accounts or emails are created</span><div><button aria-pressed={view==='auth'&&mode==='login'} onClick={()=>change('login')}>Sign in</button><button aria-pressed={view==='auth'&&mode==='signup'} onClick={()=>change('signup')}>Sign up</button><button aria-pressed={view==='profile'} onClick={()=>{setView('profile');setMessage('')}}>Profile</button><button aria-pressed={view==='auth'&&mode==='recover'} onClick={()=>change('recover')}>Password reset</button></div></nav>
+ {view==='profile'?<main className="account-shell">{message&&<p className="account-preview-message" role="status">{message}</p>}<div className="account-profile-preview-options"><button onClick={()=>{setProfile(profile?null:sample);setMessage('')}}>{profile?'Preview a new profile':'Use sample profile'}</button><label>Driver checks<select value={status} onChange={e=>setStatus(e.target.value)}><option value="not_submitted">Not checked</option><option value="pending">Needs another look</option><option value="approved">Ready to drive</option><option value="action_required">Update documents</option></select></label></div><ProfileScreen key={profile?'saved':'new'} profile={profile} sample account={{email:'sana@example.test',confirmed:true,driverStatus:status}} busy={false} onSave={async value=>{setProfile(value);return true}} onNotifications={async()=>false} onPassword={()=>change('recover')} onSignOut={async()=>{change('login');setNotice('Preview signed out. Your real account was not changed.')}} onDriver={()=>setMessage('Preview only. Open the app to check your own driver documents.')} onBack={()=>router.push('/preview')}/></main>:<AuthScreen sample mode={mode} email={email} success={success} notice={notice} busy={false} error="" onEmail={setEmail} onMode={change} onSubmit={submit} onContinue={()=>{setView('profile');setMessage('Sample account — your real account was not changed.')}}/>}
+ </div>;
+}

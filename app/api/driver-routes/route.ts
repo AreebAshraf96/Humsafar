@@ -1,0 +1,6 @@
+import {observeApi} from '@/lib/api-observability';
+import {ApiError,supabaseRpc} from '@/lib/supabase-server';
+import {driverChoices} from '@/lib/driver-route-choice';
+export const dynamic='force-dynamic';
+async function handlePOST(request:Request){try{if(request.headers.get('sec-fetch-site')==='cross-site'||(request.headers.get('origin')&&request.headers.get('origin')!==new URL(request.url).origin))throw new ApiError('Cross-origin requests are not allowed.',403);if(Number(request.headers.get('content-length'))>12000)throw new ApiError('Request too large.',413);const text=await request.text();if(new TextEncoder().encode(text).length>12000)throw new ApiError('Request too large.',413);await supabaseRpc(request,'humsafar_api',{p_action:'me',p_input:{}});const input=JSON.parse(text);if(!input||typeof input!=='object'||Array.isArray(input))throw new ApiError('Choose valid route points.',400);return Response.json({choices:await driverChoices(input)},{headers:{'Cache-Control':'no-store'}})}catch(e){return Response.json({error:e instanceof ApiError?e.message:'Road routes could not load. Please try again.'},{status:e instanceof ApiError?e.status:e instanceof SyntaxError?400:503,headers:{'Cache-Control':'no-store'}})}}
+export const POST=observeApi('driver-routes',handlePOST);

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {loadTs} from './testing/load-ts.mjs';
 const {parsePlace}=await loadTs('lib/locations.ts');
-const {trackingContext,canShowArrival}=await loadTs('lib/live-trip.ts',{parsePlace});
+const matching=await loadTs('lib/route-matching.ts',{...await loadTs('lib/locations.ts')});
+const {trackingContext,canShowArrival}=await loadTs('lib/live-trip.ts',{parsePlace,...matching});
 const {nextTripAction}=await loadTs('lib/trip.ts');
 const now=1900000000000,point=(lat,lng)=>JSON.stringify({id:'sample',label:'Sample',address:'',source:'pin',lat,lng});
 const ride={id:'trip-1',status:'enroute',origin_point:point(24.8021,67.0303),destination_point:point(24.864,67.061),sharing:1,lat:24.82,lng:67.04,accuracy:15,updated:now-1000};
@@ -16,5 +17,6 @@ assert.equal(trackingContext({...ride,status:'ended'},now).position,null,'Termin
 assert.equal(trackingContext({...ride,status:'cancelled'},now).position,null);
 assert.equal(trackingContext(undefined,now).from,null);
 for(const [status,next] of [['scheduled','enroute'],['enroute','arrived'],['arrived','started'],['started','ended']])assert.equal(nextTripAction[status].status,next);
+const anchor={id:'selected',label:'Selected road',address:'',source:'pin',lat:24.84,lng:67.05};const chosen={...ride,status:'started',route_plan:{coordinates:[[67.0303,24.8021],[67.05,24.84],[67.061,24.864]],distance:1000,duration:500,legs:[{distance:1000,duration:500}],provider:'osrm',traffic:'none',calculatedAt:new Date(now).toISOString(),anchors:[anchor]}};assert.equal(trackingContext(chosen,now).via.length,1);assert.equal(trackingContext({...chosen,lat:24.855,lng:67.058},now).via.length,0,'Waypoints behind the driver are removed');assert.equal(trackingContext({...chosen,route_plan:{...chosen.route_plan,anchors:{invalid:true}}},now).via.length,0);
 assert.equal(nextTripAction.ended,undefined);assert.equal(nextTripAction.cancelled,undefined);
 console.log('Live trip checks passed: fresh GPS, inaccurate/stale/future positions, terminal privacy, clock initialization, estimate expiry/errors, pickup/destination isolation and lifecycle controls.');

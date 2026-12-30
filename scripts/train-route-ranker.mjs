@@ -4,7 +4,7 @@ const input=process.argv[2],output=process.argv[3];
 if(!input||!output)throw new Error('Usage: node scripts/train-route-ranker.mjs labelled-samples.json output-model.json');
 const parsed=JSON.parse(readFileSync(resolve(input),'utf8')),rows=Array.isArray(parsed)?parsed:parsed.rows;
 if(!Array.isArray(rows)||rows.length<60)throw new Error('At least 60 real labelled outcomes are needed. No synthetic training data is supplied.');
-const names=['detourMinutes','pickupOffsetKm','dropoffOffsetKm','journeyMinutes'];
+const names=['detourKm','pickupAccessKm','dropoffAccessKm','pickupAlongRouteKm'];
 const samples=rows.map(r=>{const x=names.map(n=>r[n]);if(x.some(n=>typeof n!=='number'||!Number.isFinite(n)||n<0)||![0,1].includes(r.accepted)||typeof r.group!=='string'||!r.group||!Number.isFinite(Date.parse(r.at)))throw new Error('Each row requires the four non-negative numeric features, accepted (0/1), an anonymized ride group and ISO at timestamp.');return {x,y:r.accepted,group:r.group,at:r.at}}).sort((a,b)=>a.at.localeCompare(b.at));
 // Keep every observation from a ride on the same side of the split.
 const groups=[...new Set(samples.map(s=>s.group))];if(groups.length<12)throw new Error('Need observations from at least 12 distinct rides.');
