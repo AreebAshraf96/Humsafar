@@ -14,7 +14,7 @@ async function handleGET(request:Request){
  const values=['fromLat','fromLng','toLat','toLng'].map(key=>params.has(key)&&params.get(key)!==''?Number(params.get(key)):NaN);
  const [a,b,c,d]=values;
  if(!inKarachi(a,b)||!inKarachi(c,d))return json({error:'Select confirmed endpoints inside Karachi.'},400);
- let via:{lat:number;lng:number}[]=[];try{const parsed=JSON.parse(params.get('via')||'[]');if(!Array.isArray(parsed)||parsed.length>7||parsed.some(p=>!p||!inKarachi(p.lat,p.lng)))throw new Error('Invalid points');via=parsed.map(p=>({lat:p.lat,lng:p.lng}))}catch{return json({error:'Choose valid route waypoints inside Karachi.'},400)}
+ let via:{lat:number;lng:number}[]=[];try{const parsed=JSON.parse(params.get('via')||'[]');if(!Array.isArray(parsed)||parsed.length>23||parsed.some(p=>!p||!inKarachi(p.lat,p.lng)))throw new Error('Invalid points');via=parsed.map(p=>({lat:p.lat,lng:p.lng}))}catch{return json({error:'Choose valid route waypoints inside Karachi.'},400)}
  const key=values.map(v=>v.toFixed(5)).join(',')+JSON.stringify(via),saved=cache.get(key);
  if(saved&&saved.expires>Date.now())return json({route:saved.route});
  if(Date.now()<nextRequestAt)return json({error:'Directions are busy. Wait a moment and try again.'},429);

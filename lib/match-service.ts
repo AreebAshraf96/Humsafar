@@ -58,17 +58,25 @@ export async function prepareRouteRequest(request:Request,input:Record<string,un
  return {...input,pickupPoint:pickup,dropoffPoint:dropoff,expectedVersion:ride.version,matchEstimate:matchSummary(match)};
 }
 export async function approvalPlan(request:Request,id:string,bookingId:string){
+ if(!bookingId)throw new ApiError('Choose a passenger request to preview.',400);
+ return passengerPlan(request,id,bookingId);
+}
+/** Driver-only itinerary. Passenger meeting pins never enter public ride cards. */
+export async function confirmedPassengerPlan(request:Request,id:string){
+ return passengerPlan(request,id);
+}
+async function passengerPlan(request:Request,id:string,bookingId?:string){
  const detail=await supabaseRpc(request,'humsafar_api',{p_action:'detail',p_input:{id}});if(!detail.own)throw new ApiError('Only the driver can preview passenger stops.',403);
  const ride=detail.ride as MatchRide,requests=detail.requests as {id:string;status:string;pickup_point?:unknown;dropoff_point?:unknown}[];
- if(!requests?.some(b=>b.id===bookingId&&b.status==='pending'))throw new ApiError('This request has changed.',400);
+ if(bookingId&&!requests?.some(b=>b.id===bookingId&&b.status==='pending'))throw new ApiError('This request has changed.',400);
  const context=await baseline(ride);if(!context)throw new ApiError('Confirm the driver’s route endpoints first.',400);const {base,pair,planned,departure}=context;
  const stops:{point:Place;offset:number;booking:string;kind:'pickup'|'dropoff'|'via'|'anchor'}[]=orderedVia(base,planned).map((p,i)=>({...p,booking:'driver-via-'+i,kind:p.point.id.startsWith('route-anchor-')?'anchor':'via'}));
- for(const booking of requests.filter(b=>b.status==='approved'||b.id===bookingId)){
+ for(const booking of (requests||[]).filter(b=>b.status==='approved'||b.id===bookingId)){
   const pickup=booking.pickup_point?validatePlace(booking.pickup_point):pair[0],dropoff=booking.dropoff_point?validatePlace(booking.dropoff_point):pair[1],projection=corridorMatch(base,pickup,dropoff,10000);if(!projection)throw new ApiError('A passenger’s meeting points do not follow the selected route.',400);
   stops.push({point:pickup,offset:projection.pickupOffset,booking:booking.id,kind:'pickup'},{point:dropoff,offset:projection.dropoffOffset,booking:booking.id,kind:'dropoff'});
  }
  const order={dropoff:0,via:1,anchor:1,pickup:2};stops.sort((a,b)=>a.offset-b.offset||order[a.kind]-order[b.kind]||a.booking.localeCompare(b.booking));
  const inserted=await drivingRoute([pair[0],...stops.map(s=>s.point),pair[1]],departure),detourSeconds=Math.max(0,inserted.duration-base.duration),detourMetres=Math.max(0,inserted.distance-base.distance),allowed=detourMetres<=driverDetourKm(ride)*1000+1;
- let at=departureMs(ride);const timed=stops.map((s,i)=>{at+=inserted.legs[i].duration*1000;return {label:s.point.label,kind:s.kind,booking:s.booking,at:new Date(at).toISOString()}});
- return {version:ride.version,detourSeconds,detourMetres,maxDetourKm:driverDetourKm(ride),allowed,traffic:inserted.traffic,provider:inserted.provider,calculatedAt:inserted.calculatedAt,coordinates:inserted.coordinates,stops:timed.filter(s=>s.kind!=='anchor')};
+ let at=departureMs(ride);const timed=stops.map((s,i)=>{at+=inserted.legs[i].duration*1000;return {point:s.point,label:s.point.label,kind:s.kind,booking:s.booking,at:new Date(at).toISOString()}});
+ return {version:ride.version,detourSeconds,detourMetres,maxDetourKm:driverDetourKm(ride),allowed,traffic:inserted.traffic,provider:inserted.provider,calculatedAt:inserted.calculatedAt,route:inserted,coordinates:inserted.coordinates,waypoints:stops.map(s=>s.point),stops:timed.filter(s=>s.kind!=='anchor')};
 }

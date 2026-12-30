@@ -23,8 +23,11 @@ const request=(q='fromLat=24.85&fromLng=67.03&toLat=24.86&toLng=67.04')=>new Req
 try{
  assert.equal((await GET(request())).status,401);globalThis.__roadTests.identity={userId:'test'};
  assert.equal((await GET(request('fromLat=&fromLng=67'))).status,400);
+ assert.equal((await GET(request('fromLat=24.85&fromLng=67.03&toLat=24.86&toLng=67.04&via='+encodeURIComponent(JSON.stringify(Array.from({length:24},()=>({lat:24.855,lng:67.035}))))))).status,400,'Reject more than 23 intermediate stops');
  assert.equal((await GET(request())).status,200);assert.equal(calls,1);
  assert.equal((await GET(request())).status,200);assert.equal(calls,1,'Cache prevents repeated provider calls');
+ now+=2000;globalThis.fetch=async url=>{assert.equal(new URL(url).pathname.split('/').at(-1).split(';').length,25,'All passenger stops reach the road provider');return Response.json(fixture)};
+ assert.equal((await GET(request('fromLat=24.85&fromLng=67.03&toLat=24.86&toLng=67.04&via='+encodeURIComponent(JSON.stringify(Array.from({length:23},(_,i)=>({lat:24.85+i*.0001,lng:67.03+i*.0001}))))))).status,200);
  assert.equal((await GET(request('fromLat=24.851&fromLng=67.03&toLat=24.86&toLng=67.04'))).status,429);
  now+=2000;globalThis.fetch=async()=>{throw new Error('Offline')};
  assert.equal((await GET(request('fromLat=24.851&fromLng=67.03&toLat=24.86&toLng=67.04'))).status,503);
