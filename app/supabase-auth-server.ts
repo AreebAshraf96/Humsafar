@@ -1,3 +1,4 @@
+import {resilientFetch} from '@/lib/resilient-fetch';
 import { headers } from "next/headers";
 
 export type AuthenticatedUser = {
@@ -24,7 +25,7 @@ export async function getAuthenticatedUser(): Promise<AuthenticatedUser | null> 
   }
 
   try {
-    const response = await fetch(
+    const response = await resilientFetch('supabase-auth',
       `${url}/auth/v1/user`,
       {
         headers: {

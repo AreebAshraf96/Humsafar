@@ -1,3 +1,4 @@
+import {observeApi} from '@/lib/api-observability';
 import {
   DriverVerificationError, supabaseRequest, type VerificationContext,
   readStoredImage, readVerificationJson, serviceRoleRequest, verificationContext, verificationFailure,
@@ -8,7 +9,7 @@ export const dynamic = 'force-dynamic';
 const bucket = 'driver-verification';
 const uploadPathPattern = (userId: string) => new RegExp(`^${userId}/[0-9a-f-]{36}/(?:licence|selfie)\\.(?:jpg|png|webp)$`, 'i');
 
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   try {
     const context = await verificationContext(request);
     const rows = await supabaseRequest<Array<{
@@ -49,7 +50,7 @@ async function ensureCanSubmit(context: VerificationContext, expected?: string) 
   return current[0];
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   let context: VerificationContext | undefined;
   try {
     context = await verificationContext(request);
@@ -89,11 +90,11 @@ export async function POST(request: Request) {
             updated_at: automation.checkedAt,
           }),
         });
-        if (!saved.length) return GET(request);
+        if (!saved.length) return handleGET(request);
       } catch {
         throw new DriverVerificationError('The checks ran, but Humsafar could not save the result. Check the server database configuration.', 503);
       }
-      return GET(request);
+      return handleGET(request);
     }
     if (payload.action === 'cleanup') {
       const paths = Array.isArray(payload.paths) ? payload.paths : [];
@@ -160,8 +161,12 @@ export async function POST(request: Request) {
         // automation metadata fails, keep it pending for an admin to review.
       }
     }
-    return GET(request);
+    return handleGET(request);
   } catch (error) {
     return verificationFailure(error);
   }
 }
+
+export const GET=observeApi('driver-verification',handleGET);
+
+export const POST=observeApi('driver-verification',handlePOST);

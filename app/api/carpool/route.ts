@@ -1,8 +1,11 @@
+import {observeApi} from '@/lib/api-observability';
 import { waitUntil } from 'cloudflare:workers';
 import { supabaseRpc, ApiError } from '@/lib/supabase-server';
 import { endpointMatches, validatePlace } from '@/lib/locations';
 import { routeMatches } from '@/lib/domain';
 import { sendHumsafarNotification } from '@/lib/notifications-server';
+import {prepareRouteCreate,prepareRouteRequest,approvalPlan} from '@/lib/match-service';
+import {GET as searchRouteMatches} from '@/app/api/route-matches/route';
 
 export const dynamic = 'force-dynamic';
 const json = (data: unknown, status = 200) => Response.json(data, {
@@ -18,12 +21,13 @@ function failure(error: unknown) {
   return json({ error: 'Could not complete the request. Please try again.' }, 503);
 }
 
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   try {
     const params = new URL(request.url).searchParams;
     const action = params.get('action') || 'rides';
     if (!readActions.has(action)) throw new ApiError('Unknown action.', 400);
     const input = Object.fromEntries(params);
+    if(action==='rides'&&input.fromPoint&&input.toPoint)return searchRouteMatches(request);
     const result = await supabaseRpc(request, 'humsafar_api', { p_action: action, p_input: input });
     if (action === 'rides') {
       let from = null, to = null;
@@ -32,15 +36,18 @@ export async function GET(request: Request) {
         if (input.toPoint) to = validatePlace(JSON.parse(input.toPoint));
       } catch { throw new ApiError('Choose and confirm valid Karachi locations.', 400); }
       if (!Array.isArray(result.rides)) throw new ApiError('Invalid database response.', 503);
+      const limit=Number(params.get('limit')||20),offset=Number(params.get('offset')||0);
+      if(!Number.isInteger(limit)||limit<1||limit>50||!Number.isInteger(offset)||offset<0||offset>100000)throw new ApiError('Choose a valid ride page.',400);
       result.rides = result.rides.filter(r =>
         from || to ? endpointMatches(r.origin_point, from) && endpointMatches(r.destination_point, to)
           : routeMatches(r.origin, r.destination, r.stops, input.from || '', input.to || ''));
+      const more=result.rides.length>offset+limit;result.rides=result.rides.slice(offset,offset+limit);result.nextOffset=more?offset+limit:null;
     }
     return json(result);
   } catch (error) { return failure(error); }
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     const origin = request.headers.get('origin');
     if ((origin && origin !== new URL(request.url).origin) || request.headers.get('sec-fetch-site') === 'cross-site') {
@@ -49,8 +56,22 @@ export async function POST(request: Request) {
     if (Number(request.headers.get('content-length')) > 20000) throw new ApiError('Request too large.', 413);
     const text = await request.text();
     if (new TextEncoder().encode(text).length > 20000) throw new ApiError('Request too large.', 413);
-    const input = JSON.parse(text);
+    let input = JSON.parse(text);
     if (!input || typeof input !== 'object' || !writeActions.has(input.action)) throw new ApiError('Unknown action.', 400);
+    if(input.action==='create'){
+      await supabaseRpc(request,'humsafar_api',{p_action:'me',p_input:{}});
+      input=await prepareRouteCreate(input);
+    }
+    if(input.action==='request')input=await prepareRouteRequest(request,input);
+    if(input.action==='approve'&&input.id&&input.bookingId){
+      const detail=await supabaseRpc(request,'humsafar_api',{p_action:'detail',p_input:{id:input.id}});
+      const requests=detail.requests as {id:string;pickup_point?:unknown}[]|undefined;
+      if(requests?.some(b=>b.pickup_point)){
+        const plan=await approvalPlan(request,input.id,input.bookingId);
+        if(!plan.allowed)throw new ApiError('The combined passenger route exceeds your total detour allowance. Decline this request or agree different meeting points.',400);
+        input={...input,expectedVersion:plan.version};
+      }
+    }
     const result = await supabaseRpc(request, 'humsafar_api', { p_action: input.action, p_input: input });
     const events = result._notifications || [];
     delete result._notifications;
@@ -58,3 +79,7 @@ export async function POST(request: Request) {
     return json(result);
   } catch (error) { return failure(error); }
 }
+
+export const GET=observeApi('carpool',handleGET);
+
+export const POST=observeApi('carpool',handlePOST);

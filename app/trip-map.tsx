@@ -1,4 +1,5 @@
 'use client';
+import {apiFetch} from '@/lib/client-fetch';
 import {useEffect,useState} from 'react';
 import {parsePlace} from '@/lib/locations';
 import type {RoadRoute} from '@/lib/road-route';
@@ -21,7 +22,7 @@ export default function TripMap({ride}:{ride?:Trip}){
   if(!from||!target||busy)return;setBusy(true);setError('');
   try{const session=await validSession();if(!session)throw new Error('Please sign in again.');
    const params=new URLSearchParams({fromLat:String(from.lat),fromLng:String(from.lng),toLat:String(target.lat),toLng:String(target.lng)});
-   const response=await fetch('/api/road-route?'+params,{headers:{Authorization:`Bearer ${session.access_token}`}});
+   const response=await apiFetch('/api/road-route?'+params,{headers:{Authorization:`Bearer ${session.access_token}`}});
    const data=await response.json() as {route:RoadRoute;error?:string};if(!response.ok)throw new Error(data.error||'Directions unavailable');
    setResult({key,route:data.route,calculated:Date.now()});
   }catch(e){setError((e as Error).message)}finally{setBusy(false)}

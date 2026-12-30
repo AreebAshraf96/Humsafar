@@ -14,7 +14,7 @@ const results=locations.photonPlaces({features:[{properties:{name:'Clifton Beach
 assert.equal(results[0].label,'Clifton Beach');assert.equal(results[0].address,'Karachi');assert.equal(results[0].lng,67.03);
 globalThis.__roadTests={...locations,...routing,identity:null};
 let source=readFileSync('app/api/road-route/route.ts','utf8').replace(/^import .*;\r?\n/gm,'');
-source='const {inKarachi,readRoadRoute}=globalThis.__roadTests;const getAuthenticatedUser=async()=>globalThis.__roadTests.identity;\n'+source;
+source='const observeApi=(_route,handler)=>handler;const resilientFetch=(_name,input,init)=>fetch(input,init);const {inKarachi,readRoadRoute}=globalThis.__roadTests;const reserveRoutingRequest=async()=>{};const getAuthenticatedUser=async()=>globalThis.__roadTests.identity;\n'+source;
 const {GET}=await import(moduleUrl(source));
 const originalFetch=globalThis.fetch,originalNow=Date.now;let now=100000,calls=0;
 Date.now=()=>now;

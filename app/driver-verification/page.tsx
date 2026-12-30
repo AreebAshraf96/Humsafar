@@ -1,4 +1,5 @@
 'use client';
+import {apiFetch} from '@/lib/client-fetch';
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, CheckCircle2, FileCheck2, ShieldCheck } from 'lucide-react';
@@ -30,13 +31,14 @@ export default function DriverVerificationPage() {
   const [message, setMessage] = useState('');
   const [licenceFile,setLicenceFile]=useState<File|null>(null);
   const [selfieFile,setSelfieFile]=useState<File|null>(null);
+  const [processingPhotos,setProcessingPhotos]=useState<Record<string,boolean>>({});
   useEffect(() => {
     const timer = setTimeout(() => {
       void (async () => {
         try {
           const session = await validSession();
           if (!session) { location.replace('/auth'); return; }
-          const response = await fetch('/api/driver-verification', { headers: { Authorization: `Bearer ${session.access_token}` }, cache: 'no-store' });
+          const response = await apiFetch('/api/driver-verification', { headers: { Authorization: `Bearer ${session.access_token}` }, cache: 'no-store' });
           const data = await response.json() as Application & { error?: string };
           if (response.status === 401) { location.replace('/auth'); return; }
           if (!response.ok) throw new Error(data.error || 'Could not load verification status.');
@@ -59,14 +61,15 @@ export default function DriverVerificationPage() {
     try {
       const session = await validSession();
       if (!session) { location.replace('/auth'); return; }
+      if(Object.values(processingPhotos).some(Boolean))throw new Error('Wait for the photos to finish processing.');
       if (!consent) throw new Error('Confirm consent before submitting.');
       const send = async (body: BodyInit): Promise<Record<string, unknown>> => {
-        const response = await fetch('/api/driver-verification', {
+        const response = await apiFetch('/api/driver-verification', {
           method: 'POST', headers: {
             Authorization: `Bearer ${session.access_token}`,
             ...(typeof body === 'string' ? { 'Content-Type': 'application/json' } : {}),
           }, body,
-        });
+        },90000);
         const text = await response.text();
         let data: Record<string, unknown> = {};
         try { data = text ? JSON.parse(text) as Record<string, unknown> : {}; }
@@ -78,7 +81,7 @@ export default function DriverVerificationPage() {
       const upload = async (field: 'licence' | 'selfie', file: File) => {
         const extension = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
         const path = `${session.user.id}/${crypto.randomUUID()}/${field}.${extension}`;
-        const response = await fetch(`${url}/storage/v1/object/driver-verification/${path.split('/').map(encodeURIComponent).join('/')}`, {
+        const response = await apiFetch(`${url}/storage/v1/object/driver-verification/${path.split('/').map(encodeURIComponent).join('/')}`, {
           method: 'POST',
           headers: {
             apikey: anonKey, Authorization: `Bearer ${session.access_token}`,
@@ -116,7 +119,7 @@ export default function DriverVerificationPage() {
       if (uploadedPaths.length) {
         try {
           const session = await validSession();
-          if (session) await fetch('/api/driver-verification', {
+          if (session) await apiFetch('/api/driver-verification', {
             method: 'POST', headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({ action: 'cleanup', paths: uploadedPaths }),
           });
@@ -132,7 +135,7 @@ export default function DriverVerificationPage() {
       if(declaredName.trim().length<2)throw new Error('Enter your full name as printed on the licence before running checks.');
       const session = await validSession();
       if (!session) { location.replace('/auth'); return; }
-      const response = await fetch('/api/driver-verification', {
+      const response = await apiFetch('/api/driver-verification', {
         method: 'POST',
         headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'retry_automation',declaredName:declaredName.trim() }),
@@ -172,14 +175,14 @@ export default function DriverVerificationPage() {
       {loading ? <p className="muted">Loading your status…</p> : canSubmit ? <form className="verification-form" onSubmit={submit}>
         {retaking&&<div className="banner"><strong>Replace unclear photos</strong><p>Take or choose a new licence photo, selfie, or both. Any photo you leave unchanged will be kept.</p><button type="button" className="subtle" onClick={()=>{setRetaking(false);setLicenceFile(null);setSelfieFile(null);setError('')}}>Cancel replacement</button></div>}
         <div className="formgrid">
-          <PhotoInput id="licence-image" label="Driving licence image" facing="environment" file={licenceFile} onChange={setLicenceFile}/>
-          <PhotoInput id="selfie-image" label="Selfie" facing="user" file={selfieFile} onChange={setSelfieFile}/>
+          <PhotoInput id="licence-image" label="Driving licence image" facing="environment" file={licenceFile} onChange={setLicenceFile} onProcessing={active=>setProcessingPhotos(current=>({...current,licence:active}))}/>
+          <PhotoInput id="selfie-image" label="Selfie" facing="user" file={selfieFile} onChange={setSelfieFile} onProcessing={active=>setProcessingPhotos(current=>({...current,selfie:active}))}/>
           <label className="field span2">Full name as printed on licence<input name="declaredName" value={declaredName} onChange={event=>setDeclaredName(event.target.value)} autoComplete="name" required minLength={2} maxLength={100}/><small>Used to compare the printed text with the name you provide. This does not verify identity.</small></label>
           <label className="field span2">Vehicle registration number<input name="vehicleRegistration" required minLength={3} maxLength={20} pattern="[A-Za-z0-9 -]{3,20}" value={registration} onChange={e=>setRegistration(e.target.value.toUpperCase())} placeholder="e.g. ABC-123"/><small>Use the registration number of the vehicle you intend to drive.</small></label>
         </div>
         <label className="verification-consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> I consent to Humsafar securely storing my documents and processing them on its self-hosted service to read licence details, check expiry and image quality, and compare the submitted photos. An administrator will check the licence expiry and details before deciding. This is not official government authentication.</label>
         {error && <p className="banner error" role="alert">{error}</p>}{message && <p className="banner" role="status">{message}</p>}
-        <button className="primary" disabled={busy||!consent}>{busy?'Uploading securely…':retaking?'Submit replacement photos':application.status==='not_submitted'?'Submit for review':'Resubmit for review'}</button>
+        <button className="primary" disabled={busy||!consent||Object.values(processingPhotos).some(Boolean)}>{busy?'Uploading securely…':retaking?'Submit replacement photos':application.status==='not_submitted'?'Submit for review':'Resubmit for review'}</button>
       </form> : application.status === 'pending' ? <>
         <p className="muted">Your application is in the review queue. You can replace unclear photos while it is pending.</p>
         {!needsClearerPhoto&&<button type="button" className="outline" onClick={()=>{setRetaking(true);setError('');setMessage('')}}>Replace photos</button>}

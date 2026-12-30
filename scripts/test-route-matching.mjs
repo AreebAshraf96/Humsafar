@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import {loadTs} from './testing/load-ts.mjs';
+import {createTestDatabase} from './testing/database.mjs';
+const locations=await loadTs('lib/locations.ts');
+const matching=await loadTs('lib/route-matching.ts',locations);
+const {corridorMatch,assessMatch,departureMs}=matching;
+const point=(label,lng,lat=24.85)=>({id:'test:'+label,label,address:'Public test meeting point',lat,lng,source:'pin'});
+const A=point('A',67),B=point('B',67.025),D=point('D',67.075),C=point('C',67.1);
+const route={coordinates:[[67,24.85],[67.025,24.85],[67.075,24.85],[67.1,24.85]],distance:10000,duration:1000,legs:[{distance:10000,duration:1000}],provider:'osrm',traffic:'none',calculatedAt:new Date().toISOString()};
+const ride={id:'test',driver:'driver',date:'2050-01-01',time:'08:00',status:'scheduled',version:1,seats:3,occupied:0,origin_point:JSON.stringify(A),destination_point:JSON.stringify(C),max_detour_minutes:10};
+const inserted={...route,distance:11000,duration:1100,legs:[{distance:2000,duration:200},{distance:6000,duration:600},{distance:3000,duration:300}]};
+const options={maxDetourMinutes:10,corridorMetres:1000};
+assert.ok(corridorMatch(route,B,D,1000),'B-D fits A-C even though neither is an endpoint');
+assert.equal(corridorMatch(route,D,B,1000),null,'Opposite direction excluded');
+assert.equal(corridorMatch(route,point('far',67.025,25),D,1000),null,'Out-of-corridor pickup excluded');
+let match=assessMatch(ride,route,inserted,B,D,options);assert.equal(match.detourSeconds,100);assert.equal(Date.parse(match.pickupAt),departureMs(ride)+200000);assert.equal(Date.parse(match.dropoffAt),departureMs(ride)+800000);
+assert.equal(assessMatch({...ride,max_detour_minutes:1},route,inserted,B,D,options),null,'Driver detour cap enforced');
+assert.equal(assessMatch(ride,route,inserted,B,D,{...options,maxDetourMinutes:0}),null,'Passenger detour cap enforced');
+assert.equal(assessMatch(ride,route,inserted,B,D,{...options,earliest:departureMs(ride)+300000}),null,'Pickup window enforced at B, not A');
+assert.equal(assessMatch(ride,route,{...inserted,provider:'mapbox',traffic:'provider'},B,D,options),null,'Never subtract incompatible traffic costs');
+assert.equal(assessMatch(ride,route,inserted,B,B,options),null);
+const curved={...route,coordinates:[[67,24.8],[67.05,24.95],[67.1,24.8]]};assert.ok(corridorMatch(curved,point('on curve',67.04,24.92),point('later',67.075,24.875),100));
+const realFetch=globalThis.fetch;let providerCalls=0;
+try{
+ const router=await loadTs('lib/driving-router.ts',{...locations,...matching,reserveRoutingRequest:async()=>{}});
+ globalThis.fetch=async url=>{providerCalls++;assert.match(String(url),/67,24.85;67.1,24.85/);return Response.json({code:'Ok',waypoints:[{distance:1},{distance:1}],routes:[{...route,geometry:{coordinates:route.coordinates}}]})};
+ const both=await Promise.all([router.drivingRoute([A,C],'2050-01-01T03:00:00Z'),router.drivingRoute([A,C],'2050-01-01T03:00:00Z')]);assert.equal(both[0].traffic,'none');assert.equal(providerCalls,1,'Concurrent identical route requests coalesce');
+ await router.drivingRoute([A,C],'2050-01-01T03:00:00Z');assert.equal(providerCalls,1,'Route cache reused');
+ globalThis.fetch=async()=>Response.json({code:'NoRoute'});await assert.rejects(()=>router.drivingRoute([B,D],'2050-01-01T03:00:00Z'),/unavailable/);
+ process.env.MAPBOX_ROUTING_TOKEN='test-placeholder';
+ globalThis.fetch=async url=>{const u=new URL(url);assert.match(u.pathname,/mapbox\/driving-traffic/);assert.ok(u.searchParams.get('depart_at'));assert.equal(u.searchParams.get('access_token'),'test-placeholder');return Response.json({code:'Ok',waypoints:[{distance:1},{distance:1}],routes:[{...route,geometry:{coordinates:route.coordinates}}]})};
+ assert.equal((await router.drivingRoute([A,C],'2050-01-01T04:00:00Z')).traffic,'provider');
+}finally{globalThis.fetch=realFetch;delete process.env.MAPBOX_ROUTING_TOKEN}
+let providerPoints=[];
+const service=await loadTs('lib/match-service.ts',{...locations,...matching,ApiError:class extends Error{constructor(message,status){super(message);this.status=status}},supabaseRpc:async()=>({own:true,ride,requests:[{id:'first',status:'approved',pickup_point:B,dropoff_point:D},{id:'next',status:'pending',pickup_point:point('B2',67.03),dropoff_point:point('D2',67.08)}]}),drivingRoute:async points=>{providerPoints=points;if(points.length===2)return route;return {...route,duration:1100,distance:11000,legs:points.slice(1).map(()=>({duration:100,distance:1000}))}}});
+const plan=await service.approvalPlan(new Request('https://test.local'),'test','next');assert.equal(plan.stops.length,4,'All approved plus proposed passenger stops included');assert.equal(providerPoints.length,6);assert.equal(plan.allowed,true);
+const ApiError=(await loadTs('lib/supabase-server.ts')).ApiError;
+let searchCalls=0,failRoutes=false;
+const routeSearch=await loadTs('app/api/route-matches/route.ts',{...locations,...matching,ApiError,supabaseRpc:async request=>{if(!request.headers.get('authorization'))throw new ApiError('Login required',401);return {viewer:'viewer',rides:[{...ride,id:'own',driver:'viewer'},...Array.from({length:5},(_,i)=>({...ride,id:'ride-'+i,route_plan:route}))]}},rankMatch:m=>m.score,rankingVersion:'test',matchRide:async()=>{searchCalls++;if(failRoutes)throw new Error('offline');return {score:1,...match}}});
+const query=new URLSearchParams({date:ride.date,fromPoint:JSON.stringify(B),toPoint:JSON.stringify(D)}),searchRequest=q=>new Request('https://test.local/api/route-matches?'+q,{headers:{Authorization:'Bearer test'}});
+assert.equal((await routeSearch.GET(new Request('https://test.local/api/route-matches?'+query))).status,401);assert.equal(searchCalls,0);
+let searched=await (await routeSearch.GET(searchRequest(query))).json();assert.equal(searched.rides.length,3);assert.equal(searched.nextOffset,3);assert.ok(searched.rides.every(r=>r.driver!=='viewer'));
+query.set('offset','3');searched=await (await routeSearch.GET(searchRequest(query))).json();assert.equal(searched.rides.length,2);assert.equal(searched.nextOffset,null);
+query.set('maxDetour','-1');assert.equal((await routeSearch.GET(searchRequest(query))).status,400);query.delete('maxDetour');query.set('offset','0');failRoutes=true;
+searched=await (await routeSearch.GET(searchRequest(query))).json();assert.equal(searched.rides.length,0);assert.equal(searched.unavailable,3);assert.match(searched.notice,/could not be checked/);
+const dbTest=await createTestDatabase();const {db,rpc}=dbTest;
+try{
+ const driver='00000000-0000-4000-8000-000000000091',passenger='00000000-0000-4000-8000-000000000092',other='00000000-0000-4000-8000-000000000093';
+ for(const id of [driver,passenger,other]){await db.query('insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())',[id,id+'@example.test']);await rpc(id,'profile',{name:id===driver?'Driver':'Passenger',gender:'Not specified',phone:''})}
+ await db.query("insert into public.driver_verifications(user_id,status,licence_expiry_date) values($1,'approved',current_date+365)",[driver]);
+ const date=new Date(Date.now()+86400000).toISOString().slice(0,10),listing={originPoint:A,destinationPoint:C,date,time:'08:00',seats:3,fare:777,car:'TEST',plate:'TEST',pickup:'A gate',dropoff:'C gate',days:[],maxDetourMinutes:12,routePlan:route};
+ await rpc(driver,'create',listing);const saved=(await rpc(passenger,'rides',{date})).rides[0];assert.equal(saved.max_detour_minutes,12);assert.equal(saved.fare,777,'Driver price remains user-selected');
+ await assert.rejects(()=>rpc(driver,'create',{...listing,maxDetourMinutes:61}));
+ await assert.rejects(()=>rpc(passenger,'request',{id:saved.id,pickupPoint:B}));
+ await assert.rejects(()=>rpc(passenger,'request',{id:saved.id,pickupPoint:B,dropoffPoint:D,offeredFare:-1}));
+ await rpc(passenger,'request',{id:saved.id,pickupPoint:B,dropoffPoint:D,offeredFare:321,matchEstimate:{detourSeconds:100},expectedVersion:saved.version});
+ const detail=await rpc(driver,'detail',{id:saved.id}),booking=detail.requests[0];assert.equal(booking.pickup_point.label,'B');assert.equal(booking.dropoff_point.label,'D');assert.equal(booking.offered_fare,321);
+ assert.equal((await rpc(passenger,'detail',{id:saved.id})).booking.offered_fare,321);
+ assert.deepEqual((await rpc(other,'detail',{id:saved.id})).requests,[],'Other users cannot see passenger meeting points');
+ assert.equal((await rpc(other,'detail',{id:saved.id})).booking,null);
+ await assert.rejects(()=>rpc(driver,'approve',{id:saved.id,bookingId:booking.id,expectedVersion:saved.version}),/changed/,'Stale approval cannot overwrite a changed itinerary');
+ await rpc(driver,'approve',{id:saved.id,bookingId:booking.id,expectedVersion:detail.ride.version});
+ assert.equal((await rpc(passenger,'detail',{id:saved.id})).booking.status,'approved');
+ console.log('Route matching checks passed: intermediate B-D, direction, curves, corridor, detour limits, pickup window, provider caching/failure/traffic, combined stops, privacy, user prices and versioned approval.');
+}finally{await db.close()}

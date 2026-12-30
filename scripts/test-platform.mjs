@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {loadTs} from './testing/load-ts.mjs';
+const realFetch=globalThis.fetch,realNow=Date.now,realLog=console.info;
+const originalEnv=Object.fromEntries(['UPSTASH_REDIS_REST_URL','UPSTASH_REDIS_REST_TOKEN','HUMSAFAR_REPLICA_MODE','OTEL_EXPORTER_OTLP_ENDPOINT','OTEL_EXPORTER_OTLP_TOKEN'].map(k=>[k,process.env[k]]));
+for(const k of Object.keys(originalEnv))delete process.env[k];
+let now=1000000;Date.now=()=>now;
+try{
+ const cache=await loadTs('lib/server-cache.ts');
+ await cache.cacheSet('test','private coordinates',{ok:true},2);assert.deepEqual(await cache.cacheGet('test','private coordinates'),{ok:true});now+=3000;assert.equal(await cache.cacheGet('test','private coordinates'),null);
+ const hashed=await cache.opaqueKey('test','secret-identity');assert.ok(!hashed.includes('secret-identity'));
+ await cache.rateLimit('local','test',2);await cache.rateLimit('local','test',2);await assert.rejects(()=>cache.rateLimit('local','test',2),e=>e.status===429&&e.retryAfter>0);now+=61000;await cache.rateLimit('local','test',2);
+ process.env.UPSTASH_REDIS_REST_URL='https://cache.invalid';process.env.UPSTASH_REDIS_REST_TOKEN='test-redis-secret';const commands=[],storage=new Map();
+ globalThis.fetch=async(_url,init)=>{assert.equal(init.headers.Authorization,'Bearer test-redis-secret');const cmd=JSON.parse(init.body);commands.push(cmd);let result=null;if(cmd[0]==='SET'){storage.set(cmd[1],cmd[2]);result='OK'}if(cmd[0]==='GET')result=storage.get(cmd[1])??null;if(cmd[0]==='EVAL')result=[1,60000];return Response.json({result})};
+ await cache.cacheSet('shared','same query',{data:123},60);assert.deepEqual(await cache.cacheGet('shared','same query'),{data:123});await cache.rateLimit('shared','account',2);assert.ok(commands.some(c=>c[0]==='EVAL'&&c[1].includes('PEXPIRE')),'Counter and TTL are atomic');
+ process.env.HUMSAFAR_REPLICA_MODE='distributed';globalThis.fetch=async()=>{throw new Error('offline')};await assert.rejects(()=>cache.rateLimit('strict','account',2),e=>e.status===503);delete process.env.UPSTASH_REDIS_REST_URL;delete process.env.UPSTASH_REDIS_REST_TOKEN;delete process.env.HUMSAFAR_REPLICA_MODE;
+ const resilience=await loadTs('lib/resilient-fetch.ts',cache);let upstreamCalls=0;
+ globalThis.fetch=async()=>{upstreamCalls++;return new Response('offline',{status:503})};for(let i=0;i<5;i++)await resilience.resilientFetch('test-service','https://upstream.invalid');await assert.rejects(()=>resilience.resilientFetch('test-service','https://upstream.invalid'),/temporarily unavailable/);assert.equal(upstreamCalls,5,'Open circuit skips upstream requests');
+ now+=31000;globalThis.fetch=async()=>new Response('ok');assert.equal((await resilience.resilientFetch('test-service','https://upstream.invalid')).status,200);
+ globalThis.fetch=async(_url,init)=>new Promise((resolve,reject)=>{const keepAlive=setTimeout(()=>resolve(new Response('slow')),1000);init.signal.addEventListener('abort',()=>{clearTimeout(keepAlive);reject(new Error('timeout'))},{once:true})});await assert.rejects(()=>resilience.resilientFetch('slow-service','https://upstream.invalid',{},20),/timeout/);
+ const logs=[],tasks=[],spans=[];console.info=value=>logs.push(value);process.env.OTEL_EXPORTER_OTLP_ENDPOINT='https://collector.invalid';process.env.OTEL_EXPORTER_OTLP_TOKEN='collector-secret';
+ globalThis.fetch=async(url,init)=>{assert.equal(String(url),'https://collector.invalid/v1/traces');spans.push(JSON.parse(init.body));return new Response(null,{status:200})};
+ const observability=await loadTs('lib/api-observability.ts',{...cache,waitUntil:p=>tasks.push(p)});
+ const wrapped=observability.observeApi('chat',async()=>Response.json({ok:true}));const response=await wrapped(new Request('https://app.invalid/api/chat?token=private-share-token',{headers:{Authorization:'Bearer private-session-token'}}));await Promise.all(tasks);
+ assert.equal(response.status,200);assert.ok(response.headers.get('X-Request-ID'));assert.match(response.headers.get('Server-Timing'),/app;dur=/);assert.ok(logs.every(v=>!v.includes('private-session-token')&&!v.includes('private-share-token')));assert.ok(!JSON.stringify(spans).includes('private-session-token'));assert.ok(spans[0].resourceSpans[0].scopeSpans[0].spans[0].startTimeUnixNano);
+ delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;delete process.env.OTEL_EXPORTER_OTLP_TOKEN;
+ for(let i=1;i<=100;i++)await observability.recordLatency('carpool',i,200);assert.equal((await observability.latencyMetrics()).find(m=>m.route==='carpool').p95Ms,95);
+ const worker=await loadTs('worker.ts',{handler:{fetch:async()=>new Response('plain',{headers:{'Content-Type':'text/javascript'}})}});
+ assert.equal(worker.acceptsBrotli('gzip, br'),true);assert.equal(worker.acceptsBrotli('br;q=0, gzip'),false);
+ const encoded=await worker.default.fetch(new Request('https://app.invalid/assets/test.js',{headers:{'Accept-Encoding':'br'}}),{ASSETS:{fetch:async()=>new Response('compressed')}},{});assert.equal(encoded.headers.get('Content-Encoding'),'br');assert.equal(encoded.headers.get('Vary'),'Accept-Encoding');assert.equal(encoded.headers.get('X-Frame-Options'),'DENY');
+ const plain=await worker.default.fetch(new Request('https://app.invalid/assets/test.js',{headers:{'Accept-Encoding':'br;q=0'}}),{},{});assert.equal(plain.headers.get('Content-Encoding'),null);
+ console.info=realLog;console.log('Platform integration checks passed: cache TTL/Redis, atomic rate limits, distributed fail-closed, circuit opening/recovery, timeouts, redacted logs, OTLP spans, p95 and Brotli negotiation.');
+}finally{globalThis.fetch=realFetch;Date.now=realNow;console.info=realLog;for(const [k,v] of Object.entries(originalEnv)){if(v===undefined)delete process.env[k];else process.env[k]=v}}

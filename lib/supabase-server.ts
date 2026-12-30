@@ -1,3 +1,4 @@
+import {resilientFetch} from '@/lib/resilient-fetch';
 import type { SendNotificationInput } from './notifications-server';
 
 type RideSummary = {
@@ -26,7 +27,7 @@ export async function supabaseRpc(request: Request, name: string, body: unknown)
   const preview = process.env.NODE_ENV === 'development' && ['localhost', '127.0.0.1'].includes(new URL(request.url).hostname)
     ? process.env.HUMSAFAR_PREVIEW_RPC_URL : undefined;
   if (preview && new URL(preview).hostname !== '127.0.0.1') throw new ApiError('Invalid preview configuration.', 503);
-  const response = await fetch(`${preview || url}/rest/v1/rpc/${name}`, {
+  const response = await resilientFetch('supabase-rpc',`${preview || url}/rest/v1/rpc/${name}`, {
     method: 'POST', headers: { apikey: key, Authorization: authorization, 'Content-Type': 'application/json' },
     body: JSON.stringify(body), cache: 'no-store', signal: AbortSignal.timeout(12000),
   });

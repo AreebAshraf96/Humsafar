@@ -1,3 +1,4 @@
+import {observeApi} from '@/lib/api-observability';
 import { DriverVerificationError, supabaseRequest, readVerificationJson, verificationContext, verificationFailure } from '@/lib/driver-verification-server';
 
 export const dynamic = 'force-dynamic';
@@ -12,21 +13,7 @@ async function requireAdmin(context: Awaited<ReturnType<typeof verificationConte
   return supabaseRequest<boolean>(context, '/rest/v1/rpc/humsafar_is_driver_verification_admin', { method: 'POST', body: '{}' });
 }
 
-function storageObjectPath(path: string) {
-  return path.split('/').map(encodeURIComponent).join('/');
-}
-
-async function signedDocumentUrl(context: Awaited<ReturnType<typeof verificationContext>>, path: string) {
-  const result = await supabaseRequest<{ signedURL?: string; signedUrl?: string }>(
-    context, `/storage/v1/object/sign/${bucket}/${storageObjectPath(path)}`,
-    { method: 'POST', body: JSON.stringify({ expiresIn: 1800 }) },
-  );
-  const signed = result.signedURL || result.signedUrl;
-  if (!signed) throw new DriverVerificationError('Could not securely open a submitted document.', 503);
-  return signed.startsWith('http') ? signed : `${context.url}/storage/v1${signed.startsWith('/') ? '' : '/'}${signed}`;
-}
-
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   try {
     const context = await verificationContext(request);
     if (!(await requireAdmin(context))) throw new DriverVerificationError('Administrator access required.', 403);
@@ -47,18 +34,15 @@ export async function GET(request: Request) {
       rows[0].driver_name = 'Driver application';
       rows[0].history = await supabaseRequest(context, `/rest/v1/driver_verification_review_history?select=status,reason,reviewed_at:created_at&verification_id=eq.${id}&order=created_at.desc`);
     }
-    const applications = await Promise.all(rows.map(async application => ({
-      ...application,
-      licence_url: application.licence_storage_path ? await signedDocumentUrl(context, application.licence_storage_path) : null,
-      selfie_url: application.selfie_storage_path ? await signedDocumentUrl(context, application.selfie_storage_path) : null,
-      licence_storage_path: undefined,
-      selfie_storage_path: undefined,
-    })));
+    const paths=[...new Set(rows.flatMap(row=>[row.licence_storage_path,row.selfie_storage_path].filter((p):p is string=>!!p)))];
+    const signed=paths.length?await supabaseRequest<{path:string;signedURL?:string;signedUrl?:string;error?:string}[]>(context,`/storage/v1/object/sign/${bucket}`,{method:'POST',body:JSON.stringify({expiresIn:1800,paths})}):[];
+    const urls=new Map(signed.filter(row=>!row.error&&(row.signedURL||row.signedUrl)).map(row=>{const value=row.signedURL||row.signedUrl!;return [row.path,value.startsWith('http')?value:`${context.url}/storage/v1${value.startsWith('/')?'':'/'}${value}`]}));
+    const applications=rows.map(application=>({...application,licence_url:application.licence_storage_path?urls.get(application.licence_storage_path)||null:null,selfie_url:application.selfie_storage_path?urls.get(application.selfie_storage_path)||null:null,licence_storage_path:undefined,selfie_storage_path:undefined}));
     return Response.json({ applications }, { headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
   } catch (error) { return verificationFailure(error); }
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     const context = await verificationContext(request);
     const input = await readVerificationJson(request) as { action?: unknown; id?: unknown; status?: unknown; reason?: unknown; licenceExpiryDate?: unknown; submittedAt?: unknown };
@@ -95,3 +79,7 @@ export async function POST(request: Request) {
     throw new DriverVerificationError('Choose a valid action.', 400);
   } catch (error) { return verificationFailure(error); }
 }
+
+export const GET=observeApi('admin-verification',handleGET);
+
+export const POST=observeApi('admin-verification',handlePOST);

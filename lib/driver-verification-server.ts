@@ -1,3 +1,4 @@
+import {resilientFetch} from '@/lib/resilient-fetch';
 export class DriverVerificationError extends Error {
   constructor(message: string, public status = 400) { super(message); }
 }
@@ -18,7 +19,7 @@ export async function verificationContext(request: Request): Promise<Verificatio
   if (!accessToken || !url || !key) throw new DriverVerificationError('Please sign in to continue.', 401);
   let response: Response;
   try {
-    response = await fetch(`${url}/auth/v1/user`, {
+    response = await resilientFetch('supabase-auth',`${url}/auth/v1/user`, {
       headers: { apikey: key, Authorization: authorization }, cache: 'no-store', signal: AbortSignal.timeout(10000),
     });
   } catch {
@@ -33,7 +34,7 @@ export async function verificationContext(request: Request): Promise<Verificatio
 export async function supabaseRequest<T>(context: VerificationContext, path: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${context.url}${path}`, {
+    response = await resilientFetch('supabase-verification',`${context.url}${path}`, {
       ...init,
       headers: {
         apikey: context.key,
@@ -83,7 +84,7 @@ export async function validImageBytes(file: Blob): Promise<boolean> {
 export async function readStoredImage(context: VerificationContext, path: string): Promise<Blob> {
   let response: Response;
   try {
-    response = await fetch(`${context.url}/storage/v1/object/driver-verification/${path.split('/').map(encodeURIComponent).join('/')}`, {
+    response = await resilientFetch('supabase-verification',`${context.url}/storage/v1/object/driver-verification/${path.split('/').map(encodeURIComponent).join('/')}`, {
       headers: { apikey: context.key, Authorization: context.authorization },
       cache: 'no-store', signal: AbortSignal.timeout(15000),
     });
@@ -103,7 +104,7 @@ export async function serviceRoleRequest<T>(context: VerificationContext, path: 
   if (!serviceRoleKey) throw new DriverVerificationError('Server-side verification storage is not configured.', 503);
   let response: Response;
   try {
-    response = await fetch(`${context.url}${path}`, {
+    response = await resilientFetch('supabase-verification',`${context.url}${path}`, {
       ...init,
       headers: {
         apikey: serviceRoleKey,

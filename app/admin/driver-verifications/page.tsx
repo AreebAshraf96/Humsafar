@@ -1,4 +1,5 @@
 'use client';
+import {apiFetch} from '@/lib/client-fetch';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, RefreshCw, ShieldCheck } from 'lucide-react';
@@ -39,7 +40,7 @@ export default function AdminDriverVerificationsPage() {
   const api = useCallback(async (action?: string, payload?: Record<string, unknown>, query = ''): Promise<{ applications?: Application[]; error?: string; [key: string]: unknown }> => {
     const session = await validSession();
     if (!session) { location.replace('/auth'); throw new Error('Sign in to continue.'); }
-    const response = await fetch('/api/admin/driver-verifications'+query, {
+    const response = await apiFetch('/api/admin/driver-verifications'+query, {
       method: payload ? 'POST' : 'GET',
       headers: { Authorization: `Bearer ${session.access_token}`, ...(payload ? { 'Content-Type': 'application/json' } : {}) },
       body: payload ? JSON.stringify({ action, ...payload }) : undefined,
@@ -115,8 +116,8 @@ export default function AdminDriverVerificationsPage() {
             </div>
             {application.automated_result?.documentChecks&&<div className="banner"><strong>Automatic document checks — reviewer confirmation required</strong><ul>{application.automated_result.documentChecks.reasons.map((reason,index)=><li key={index}>{reason}</li>)}</ul><p>Detected expiry: {application.automated_result.documentChecks.expiryDate||'Unreadable or ambiguous'}</p>{application.status==='pending'&&application.automated_result.documentChecks.expiryStatus==='valid'&&application.automated_result.documentChecks.expiryDate&&<button type="button" className="outline" onClick={()=>setExpiryDates({...expiryDates,[application.id]:application.automated_result!.documentChecks!.expiryDate!})}>Use detected date after checking document</button>}</div>}
             <div className="admin-verification-images">
-              {application.licence_url ? <figure><a href={application.licence_url} target="_blank" rel="noreferrer"><Image unoptimized width={640} height={480} style={{width: '100%', height: 'auto'}} src={application.licence_url} alt="Submitted driving licence"/></a><figcaption>Driving licence · signed private link</figcaption></figure> : <p className="muted">Licence image was purged.</p>}
-              {application.selfie_url ? <figure><a href={application.selfie_url} target="_blank" rel="noreferrer"><Image unoptimized width={640} height={480} style={{width: '100%', height: 'auto'}} src={application.selfie_url} alt="Submitted selfie"/></a><figcaption>Selfie · signed private link</figcaption></figure> : <p className="muted">Selfie was purged.</p>}
+              {application.licence_url ? <figure><a href={application.licence_url} target="_blank" rel="noreferrer"><Image loading="lazy" decoding="async" unoptimized width={640} height={480} style={{width: '100%', height: 'auto'}} src={application.licence_url} alt="Submitted driving licence"/></a><figcaption>Driving licence · signed private link</figcaption></figure> : <p className="muted">Licence image was purged.</p>}
+              {application.selfie_url ? <figure><a href={application.selfie_url} target="_blank" rel="noreferrer"><Image loading="lazy" decoding="async" unoptimized width={640} height={480} style={{width: '100%', height: 'auto'}} src={application.selfie_url} alt="Submitted selfie"/></a><figcaption>Selfie · signed private link</figcaption></figure> : <p className="muted">Selfie was purged.</p>}
             </div>
             {application.review_reason && <p className="banner"><strong>Latest reason:</strong> {application.review_reason}</p>}
             {!!application.history?.length && <details><summary>Previous decisions ({application.history.length})</summary><ul>{application.history.map((entry,index)=><li key={`${entry.reviewed_at}-${index}`}>{label[entry.status]||entry.status} · {new Date(entry.reviewed_at).toLocaleString('en-PK')}{entry.reason?` · ${entry.reason}`:''}</li>)}</ul></details>}

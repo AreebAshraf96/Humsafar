@@ -8,7 +8,7 @@ Ride details provide an explicit **Show road route and turns** action when confi
 
 The default public routing service is FOSSGIS: https://routing.openstreetmap.de/about.html . It allows light use, at most one request per second, attribution and identification. The proxy authenticates requests, validates Karachi coordinates, caches exact endpoint routes for 15 minutes and throttles calls within its process. **Deploy only one process for this small pilot.** Multiple replicas or significant usage require a shared rate limiter or your own OSRM-compatible service via `ROAD_ROUTING_URL`. Do not use the public endpoint for a fleet-scale tracking rollout. Coordinates requested for directions are transmitted to the routing operator. See its privacy policy.
 
-These are suggested road routes and estimates without live traffic, not proof of the route actually travelled. Free public services do not guarantee uptime, current closures, accurate place names or traffic-aware arrivals. Shared-trip responses without confirmed endpoints display their available position only. The current database still stores only the latest driver position; historical journey recording, continuous navigation/rerouting, intermediate stop routing, and reliable native background GPS are not implemented by this change.
+These are suggested road routes and estimates without live traffic, not proof of the route actually travelled. Free public services do not guarantee uptime, current closures, accurate place names or traffic-aware arrivals. Shared-trip responses without confirmed endpoints display their available position only. The current database still stores only the latest driver position; historical journey recording, continuous navigation/rerouting and reliable native background GPS are not implemented by this change.
 
 Sources:
 - https://openfreemap.org/quick_start/
@@ -18,3 +18,5 @@ Sources:
 Validation: `npm test`, `npm run typecheck`, `npm run build`; focused ESLint for changed map/search/routing code. `scripts/test-road-route.mjs` covers provider geometry, maneuvers, endpoint validation, auth, caching, throttling, offline failure, and stale landmark regression. A live public-landmark routing request returned HTTP 200, 7,239.6 metres, 519 seconds, 167 geometry points and 16 steps. This is a connectivity check, not a claim that the estimate matches real traffic.
 
 An isolated headless Edge browser check loaded the real OpenFreeMap style, exercised pin selection and confirmation, and verified a moved pin clears its old landmark and disables confirmation. App authentication/data were mocked. The initial browser run identified a Vite worker injection issue; the unchanged public worker fix passed the repeat check.
+
+Route matching and confirmed intermediate-stop routing are now described in [ROUTE_MATCHING.md](ROUTE_MATCHING.md). This supersedes the earlier endpoint-only search.

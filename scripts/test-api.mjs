@@ -4,7 +4,7 @@ const store=await loadTs('lib/supabase-server.ts');
 const locations=await loadTs('lib/locations.ts');
 const domain=await loadTs('lib/domain.ts');
 const waiting=[];let sent=0;
-const {GET,POST}=await loadTs('app/api/carpool/route.ts',{...store,...locations,...domain,waitUntil:p=>waiting.push(p),sendHumsafarNotification:async()=>{sent++;return true}});
+const {GET,POST}=await loadTs('app/api/carpool/route.ts',{...store,...locations,...domain,searchRouteMatches:async()=>Response.json({rides:[]}),prepareRouteCreate:async input=>input,prepareRouteRequest:async(_request,input)=>input,approvalPlan:async()=>{throw new Error('Unexpected route approval')},waitUntil:p=>waiting.push(p),sendHumsafarNotification:async()=>{sent++;return true}});
 process.env.NEXT_PUBLIC_SUPABASE_URL='https://test.supabase.invalid';process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY='test-public-key';
 const realFetch=globalThis.fetch;let calls=0;
 globalThis.fetch=async(url,options)=>{calls++;assert.equal(options.headers.Authorization,'Bearer verified-test-token');return Response.json({ok:true,_notifications:[{userId:'test',title:'test',body:'test',category:'booking_updates'}]})};

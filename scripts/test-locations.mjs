@@ -15,7 +15,7 @@ const parsed=photonPlaces({features:[feature(),feature(),feature({osm_id:2,count
 assert.equal(parsed.length,1);assert.equal(parsed[0].label,'Test Mosque');
 globalThis.__locationTests={...locations,identity:null};
 let source=readFileSync(new URL('../app/api/places/route.ts',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'');
-source='const getAuthenticatedUser=async()=>globalThis.__locationTests.identity;const {KARACHI,photonPlaces}=globalThis.__locationTests;\n'+source;
+source='const observeApi=(_route,handler)=>handler;const resilientFetch=(_name,input,init)=>fetch(input,init);const cacheGet=async()=>null;const cacheSet=async()=>{};const getAuthenticatedUser=async()=>globalThis.__locationTests.identity;const {KARACHI,photonPlaces}=globalThis.__locationTests;\n'+source;
 const {GET}=await import(url(source));
 const realFetch=globalThis.fetch;const realNow=Date.now;let requests=0,now=1000000;
 Date.now=()=>now;
