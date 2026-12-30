@@ -4,8 +4,8 @@ This service provides the `/verify` endpoint used by the Humsafar app. It perfor
 
 ## What it checks
 
-- OpenCV YuNet checks image orientations and detects at a normalized image size to better handle close-up selfies and small printed licence portraits; OpenCV SFace aligns and compares exactly one face from each image. Extra or missing faces are sent for manual review. The returned score is cosine similarity (`-1` to `1`), not a percentage. A review band around the matching threshold reduces automatic decisions near the threshold.
-- The face comparison is advisory. Every application stays pending until an administrator checks the licence expiry and details and makes a decision.
+- OpenCV YuNet checks image orientations and detects at a normalized image size to better handle close-up selfies and small printed licence portraits; OpenCV SFace aligns and compares exactly one face from each image. Extra or missing faces require clearer replacement photos. The returned score is cosine similarity (`-1` to `1`), not a percentage. A review band around the matching threshold reduces automatic decisions near the threshold.
+- The app can automatically accept complete photo/detail checks: a confident face match, a recognized English Pakistan/Sindh licence layout, an exact printed-name match, a readable number, a current labelled expiry and clear photos. Unclear or failed checks request a correction with a reason. A service outage stays pending. Earlier human decisions require another human review. These checks do not establish issuing-authority authenticity or liveness.
 
 ## Run on Windows for local development
 
@@ -44,11 +44,11 @@ Use a private network connection between Vercel and the model server where your 
 
 The Docker build downloads YuNet and SFace ONNX files from the official OpenCV Zoo. YuNet files in that model directory use MIT; SFace files use Apache 2.0. Preserve the model licenses if redistributing the image. [YuNet model directory](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) · [SFace model directory](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface).
 
-The OpenCV sample cosine threshold is a starting reference and is not validated for Sindh licence portraits and user selfies. Keep `DRIVER_VERIFICATION_FACE_MIN_SCORE` at or above the service threshold plus review margin and have an administrator review every application.
+The OpenCV sample cosine threshold is a starting reference and is not validated for Sindh licence portraits and user selfies. The service applies its review margin before returning a match. Automatic acceptance is an app policy, not an independently validated identity guarantee; set `DRIVER_VERIFICATION_AUTO_APPROVE=false` to require human approval. Calibrate the models with consented representative data before a public launch.
 
 ## Run and test without Docker (Windows)
 
-From `C:\Users\hp\humsafar`:
+From `C:\Users\hp\Documents\ChatGPT\Humsafar`:
 
 ```powershell
 npm run verification:setup

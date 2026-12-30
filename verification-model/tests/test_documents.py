@@ -60,3 +60,32 @@ def test_real_ocr_on_synthetic_document():
     assert result["expiryDate"]=="2030-12-31",result
     assert result["nameStatus"]=="consistent",result
     assert result["licenceNumberPresent"],result
+
+@pytest.mark.parametrize("label",["Date of Expiry", "Expiry Date", "Valid Upto", "Valid Until", "EXP. DATE", "D.O.E."])
+def test_common_expiry_labels(label):
+    result=documents.check_text(["Name: Alex Sample","Licence No: TEST12345",label+": 31 DEC 2030"],"Alex Sample",date(2026,11,17))
+    assert result["expiryDate"]=="2030-12-31", result
+
+def test_dotted_dates_and_dotted_month():
+    assert documents.parse_date("31.12.2030")[0].isoformat()=="2030-12-31"
+    assert documents.parse_date("31 Dec. 2030")[0].isoformat()=="2030-12-31"
+    assert documents.parse_date("02/03/2030",date_order="DMY")[0].isoformat()=="2030-03-02"
+
+def test_duplicate_name_reads_and_fathers_name():
+    result=documents.check_text(["Name: Alex Sample","Name: Alex Sample","Father Name: Different Person","Expiry: 31/12/2030"],"Alex Sample",date(2026,11,17))
+    assert result["nameStatus"]=="consistent"
+
+def test_sample_document_never_passes():
+    result=documents.check_text(["DRIVING LICENCE SINDH PAKISTAN", "SPECIMEN", "Name: Alex Sample","Licence No: TEST12345","Expiry: 31/12/2030"],"Alex Sample",date(2026,11,17))
+    assert result["documentTypeStatus"]=="sample"
+    assert result["state"]!="passed"
+
+def test_spatial_label_value_pair(monkeypatch):
+    class Result:
+        txts=["Name:","Alex Sample","Licence No:","TEST12345","Expiry:","31 DEC 2030"]
+        scores=[.99]*6
+        boxes=np.array([[[10,y],[x,y],[x,y+20],[10,y+20]] if i%2==0 else [[x+10,y],[x+250,y],[x+250,y+20],[x+10,y+20]] for i,(y,x) in enumerate([(10,90),(10,90),(50,150),(50,150),(90,100),(90,100)])])
+    monkeypatch.setattr(documents,"ocr_engine",lambda _image: Result())
+    entries=documents._read(np.ones((400,800,3),dtype=np.uint8))
+    assert any(text=="Name: Alex Sample" for text,_ in entries)
+    assert any(text=="Expiry: 31 DEC 2030" for text,_ in entries)

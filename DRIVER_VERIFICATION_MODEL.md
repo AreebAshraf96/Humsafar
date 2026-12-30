@@ -1,60 +1,36 @@
-# Self-hosted verification service contract
+# Private driver photo and document checks
 
-The website sends uploaded images to Humsafar's own model service. It performs
-advisory face comparison, local OCR and photo-quality checks. It does not query a
-government registry, establish authenticity or decide driver eligibility.
+Humsafar's self-hosted service compares supplied photos, reads labelled English licence fields and checks image quality. The app can accept complete checks automatically. These checks do not query a government registry, authenticate a licence, detect liveness or guarantee identity.
 
-## Request
+## Service contract
 
-`POST /verify`, multipart form with a server-only bearer model key:
+`POST /verify` takes multipart JPEG, PNG or WebP `licence` and `selfie` files (each at most 5 MB), `countryCode=PK`, `region=Sindh` and optional `declaredName` (100 characters maximum). A server-only bearer key is required.
 
-- `licence`: JPEG, PNG or WebP, at most 5 MB.
-- `selfie`: JPEG, PNG or WebP, at most 5 MB.
-- `countryCode`: PK; `region`: Sindh.
-- `declaredName`: optional full name supplied by the applicant, at most 100 characters.
+The bounded response contains:
 
-No raw image, full OCR transcript, licence number or printed name is returned.
-The name supplied is compared only as text and is not proof of identity.
+- `faceMatchStatus`: match, no_match, no_face, multiple_faces or uncertain.
+- `faceMatchScore`: cosine similarity, not a probability; null without a face.
+- `documentChecks.state`: passed, review_required or unavailable.
+- `expiryDate`, `expiryStatus`, `nameStatus`, `licenceNumberPresent`.
+- `documentTypeStatus`: recognized, unrecognized or sample. Recognition identifies readable layout text, not authenticity.
+- `ocrConfidence`, image `quality` flags and descriptive `reasons`.
 
-## Response
+Raw OCR transcripts, printed names, licence numbers and face embeddings are not returned or persisted in automated metadata. Original photos remain private.
 
-```json
-{
-  "faceMatchStatus": "match",
-  "faceMatchScore": 0.8,
-  "documentChecks": {
-    "state": "review_required",
-    "expiryDate": "2030-12-31",
-    "expiryStatus": "valid",
-    "nameStatus": "consistent",
-    "licenceNumberPresent": true,
-    "reasons": ["Printed expiry appears current; a reviewer must confirm it."]
-  }
-}
-```
+## App decision policy
 
-Face status is match, no_match, no_face, multiple_faces or uncertain. Its score is
-cosine similarity, not a probability. It never automatically approves/rejects a
-driver. A camera photo is not a liveness check.
+The trusted app server requires all evidence before automatic approval: a recognized Pakistan/Sindh layout, a confident exact name match, a readable number, an unambiguous labelled current expiry, clear images and a confident face match. Impossible dates and incomplete or old model responses cannot approve. Birth and issue dates never substitute for expiry. Regional day/month/year interpretation requires Pakistan/Sindh text in the image.
 
-Document state is review_required or unavailable. Expiry status is valid, expired,
-ambiguous or unreadable. Name status is consistent, different, unreadable or
-not_provided. Only confident labelled English fields are parsed. Dates with
-conflicting values or ambiguous day/month ordering require human confirmation.
-Birth and issue dates are not substituted for expiry. Quality checks flag small,
-blurry, underexposed or blank/overexposed images with descriptive reasons.
+Successful checks save `approved`, the parsed expiry, a policy version and `authenticityVerified: false`. Expired, mismatched or unreadable submissions save `action_required` with a specific correction. Service outages stay pending and offer retry without requiring new photos. Users can correct their name or replace just one image while preserving the other private image.
 
-The website whitelists and bounds metadata before saving automated results. Raw
-OCR text, names, numbers, addresses, birth dates and embeddings are not persisted
-in those results. Original documents remain in the existing private bucket.
-Automated metadata follows the existing document/comparison purge lifecycle.
-The separate administrator-confirmed expiry remains available to enforce approval
-validity after image retention ends.
+Earlier human reviews are never automatically reversed. Status writes compare the pending state, submission timestamp and both image paths, preserving concurrent human decisions and newer submissions. Driver permissions still require approved status and a current expiry in the database.
 
-## Deployment
+`DRIVER_VERIFICATION_AUTO_APPROVE=false` disables automatic acceptance. `DRIVER_VERIFICATION_OCR_MIN_CONFIDENCE` defaults to 0.90 and cannot be lowered for acceptance. `DRIVER_VERIFICATION_FACE_MIN_SCORE` defaults to 0.383; the face service also applies an uncertainty band. These defaults are not a population-specific accuracy validation. Evaluate representative consented documents, spoofing, error rates and liveness before public deployment.
 
-Use `npm run verification:setup` and `npm run verification:start` for local setup.
-The ignored `.env.local` needs a Supabase server key, model URL and model key.
-Local model URL is `http://127.0.0.1:8000/verify`; production requires an HTTPS
-endpoint on a server operated by Humsafar. Never use NEXT_PUBLIC_ for server keys.
-See `verification-model/README.md` for commands and provider/camera limitations.
+## Local operation
+
+Run `npm run verification:setup`, then `npm run verification:start` from the project folder. Keep that terminal open alongside `npm run dev`. `/health` reports model status and `documentReading: ready` or `unavailable`.
+
+Ignored `.env.local` needs a Supabase server key, model URL and model key. Local URL: `http://127.0.0.1:8000/verify`. Production requires a service behind HTTPS; localhost points at the deployed host, not the developer's PC. Never prefix server secrets with `NEXT_PUBLIC_`.
+
+Photo/comparison metadata follows the existing retention purge lifecycle. Confirmed expiry remains available to enforce permissions after images expire. See `verification-model/README.md` for setup and model licences.

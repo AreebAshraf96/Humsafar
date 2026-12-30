@@ -88,7 +88,7 @@ export default function AuthPage() {
 
   return <main className="auth-page">
     {process.env.NEXT_PUBLIC_PREVIEW_MODE==='true'&&<div className="preview-banner" style={{gridColumn:'1 / -1'}}>Review demo · Connected to your Supabase login · Ride changes stay local</div>}
-    <section className="auth-aside"><a className="brand" href="/auth"><span className="brand-icon"><CarFront size={24}/></span>humsafar</a><div className="auth-story"><p className="eyebrow">KARACHI, TOGETHER</p><h1>Your city.<br/>Your people.<br/>Your next ride.</h1><p>Find a seat, share the journey, and travel with people going your way.</p><div className="auth-promise"><ShieldCheck size={19}/> Sign in to browse rides and meet your fellow travellers.</div></div><span className="auth-aside-foot">Humsafar · Karachi carpool pilot</span></section>
+    <section className="auth-aside"><a className="brand" href="/auth"><span className="brand-icon"><CarFront size={24}/></span>humsafar</a><div className="auth-story"><p className="eyebrow">KARACHI, TOGETHER</p><h1>Your city.<br/>Your people.<br/>Your next ride.</h1><p>Find a seat, share the journey, and travel with people going your way.</p><div className="auth-promise"><ShieldCheck size={19}/> Sign in to browse rides and meet your fellow travellers.</div></div><span className="auth-aside-foot">Humsafar · Shared journeys in Karachi</span></section>
     <section className="auth-main"><div className="auth-card">
       <p className="eyebrow">YOUR HUMSAFAR ACCOUNT</p><h2>{title}</h2><p className="auth-description">{description}</p>
       <form onSubmit={submit}>

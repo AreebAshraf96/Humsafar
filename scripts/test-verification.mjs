@@ -26,6 +26,9 @@ try {
   await denied(() => asUser(driver, "insert into public.driver_verifications(user_id,vehicle_registration_number,status) values($1,'XYZ-123','approved')", [driver]), '42501');
   await denied(() => asUser(driver, 'select public.humsafar_submit_driver_verification($1,$2,$3)', [`${first}/licence.jpg`, `${first}/selfie.jpg`, 'ABC-123']), '42501');
 
+  await db.query("update public.driver_verifications set status='approved',licence_expiry_date=current_date+365,reviewed_at=now() where user_id=$1 and status='pending'",[driver]);
+  check((await db.query('select public.humsafar_driver_approval_valid($1) as valid',[driver])).rows[0].valid,'trusted automatic approval with current expiry enables driving without a human reviewer');
+  await db.query("update public.driver_verifications set status='pending',licence_expiry_date=null,reviewed_at=null where user_id=$1",[driver]);
   await db.query('insert into public.driver_verification_admins(user_id) values($1)', [admin]);
   const required = await asUser(admin, 'select public.humsafar_review_driver_verification($1,$2,$3) as value', [submission.rows[0].value.id, 'action_required', 'Please upload a clearer licence photo.']);
   check(required.rows[0].value.status === 'action_required', 'authorized reviewer may request more information');

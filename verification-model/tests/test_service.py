@@ -36,7 +36,8 @@ def verify(client, licence=None, selfie=None, mime="image/png", key=KEY, **form)
     return client.post("/verify", headers={"Authorization": "Bearer " + key}, files={"licence": ("licence.png", licence, mime), "selfie": ("selfie.png", selfie, mime)}, data=form)
 
 def test_health(client):
-    assert client.get("/health").json() == {"status": "ok"}
+    assert client.get("/health").json()["status"] == "ok"
+    assert client.get("/health").json()["documentReading"] in ("ready","unavailable")
 
 @pytest.mark.parametrize("format,mime", [("PNG", "image/png"), ("JPEG", "image/jpeg"), ("WEBP", "image/webp")])
 def test_supported_blank_images(client, format, mime):

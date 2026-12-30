@@ -3,7 +3,7 @@ import {
   DriverVerificationError, supabaseRequest, type VerificationContext,
   readStoredImage, readVerificationJson, serviceRoleRequest, verificationContext, verificationFailure,
 } from '@/lib/driver-verification-server';
-import { runAutomatedVerification, type AutomatedVerification } from '@/lib/driver-verification-automation';
+import { runAutomatedVerification, automatedDecision, type AutomatedVerification } from '@/lib/driver-verification-automation';
 
 export const dynamic = 'force-dynamic';
 const bucket = 'driver-verification';
@@ -38,8 +38,8 @@ async function removeUploadedDocuments(context: VerificationContext, paths: stri
 }
 
 async function ensureCanSubmit(context: VerificationContext, expected?: string) {
-  const current = await supabaseRequest<Array<{ status: string; licence_expiry_date: string | null; submitted_at: string; licence_storage_path: string | null; selfie_storage_path: string | null }>>(context,
-    `/rest/v1/driver_verifications?select=status,licence_expiry_date,submitted_at,licence_storage_path,selfie_storage_path&user_id=eq.${context.userId}&limit=1`);
+  const current = await supabaseRequest<Array<{ status: string; licence_expiry_date: string | null; submitted_at: string; reviewer_id?:string|null; automated_result?:AutomatedVerification; licence_storage_path: string | null; selfie_storage_path: string | null }>>(context,
+    `/rest/v1/driver_verifications?select=status,licence_expiry_date,submitted_at,reviewer_id,automated_result,licence_storage_path,selfie_storage_path&user_id=eq.${context.userId}&limit=1`);
   if(expected&&(!current[0]||current[0].status!=='pending'||Date.parse(current[0].submitted_at)!==Date.parse(expected)))throw new DriverVerificationError('Your request changed while you were replacing photos. Refresh to see the latest review.',409);
   const expired = current[0]?.status === 'approved' && (!current[0].licence_expiry_date || current[0].licence_expiry_date < new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()));
   if (current[0] && !expired && !(expected&&current[0].status==='pending') && !['rejected', 'action_required'].includes(current[0].status)) {
@@ -48,6 +48,14 @@ async function ensureCanSubmit(context: VerificationContext, expected?: string) 
       : 'Your application is pending review.', 409);
   }
   return current[0];
+}
+
+// Review history survives resubmission even though the RPC clears reviewer_id.
+// Check after that transaction; a later human decision is protected by the PATCH CAS.
+async function preserveHumanReview(context:VerificationContext,id:string,result:AutomatedVerification):Promise<AutomatedVerification>{
+  if(result.manualReviewRequired||!automatedDecision(result).status)return result;
+  const history=await serviceRoleRequest<Array<{id:string}>>(context,`/rest/v1/driver_verification_review_history?select=id&verification_id=eq.${id}&limit=1`);
+  return history.length?{...result,manualReviewRequired:true,decision:'pending',state:'needs_review'}:result;
 }
 
 async function handlePOST(request: Request) {
@@ -66,11 +74,11 @@ async function handlePOST(request: Request) {
       }
       const existing = await supabaseRequest<Array<{
         id: string; status: string; licence_storage_path: string | null; selfie_storage_path: string | null;
-        automated_result: { state?: string; documentChecks?: { state?: string } } | null; submitted_at: string;
+        automated_result: { state?: string; documentChecks?: { state?: string };manualReviewRequired?:boolean } | null; submitted_at: string;
       }>>(context, `/rest/v1/driver_verifications?select=id,status,licence_storage_path,selfie_storage_path,automated_result,submitted_at&user_id=eq.${context.userId}&limit=1`);
       const application = existing[0];
-      if (!application || application.status !== 'pending' || (application.automated_result?.state !== 'unavailable' && application.automated_result?.documentChecks && application.automated_result.documentChecks.state !== 'unavailable')) {
-        throw new DriverVerificationError('Only pending applications with missing or unavailable checks can be checked again.', 409);
+      if (!application || application.status !== 'pending') {
+        throw new DriverVerificationError('This request has changed. Refresh your status before trying again.', 409);
       }
       const { licence_storage_path: licencePath, selfie_storage_path: selfiePath } = application;
       if (!licencePath || !selfiePath || !uploadPathPattern(context.userId).test(licencePath)
@@ -80,11 +88,13 @@ async function handlePOST(request: Request) {
       const [licenceImage, selfieImage] = await Promise.all([
         readStoredImage(context, licencePath), readStoredImage(context, selfiePath),
       ]);
-      const automation = await runAutomatedVerification(context, licenceImage, selfieImage, { declaredName: payload.declaredName?.trim() });
+      let automation:AutomatedVerification = {...await runAutomatedVerification(context, licenceImage, selfieImage, { declaredName: payload.declaredName?.trim() }),manualReviewRequired:application.automated_result?.manualReviewRequired===true};
       try {
+        automation=await preserveHumanReview(context,application.id,automation);
         const saved = await serviceRoleRequest<Array<{ id: string }>>(context, `/rest/v1/driver_verifications?id=eq.${application.id}&user_id=eq.${context.userId}&status=eq.pending&submitted_at=eq.${encodeURIComponent(application.submitted_at)}&licence_storage_path=eq.${encodeURIComponent(licencePath)}&selfie_storage_path=eq.${encodeURIComponent(selfiePath)}`, {
           method: 'PATCH', headers: { Prefer: 'return=representation' },
           body: JSON.stringify({
+            ...automatedDecision(automation),
             automated_result: automation,
             automated_checked_at: automation.checkedAt,
             updated_at: automation.checkedAt,
@@ -109,8 +119,9 @@ async function handlePOST(request: Request) {
     for(const path of [payload.licencePath,payload.selfiePath])if(path!==undefined&&(typeof path!=='string'||!uploadPathPattern(context.userId).test(path)))throw new DriverVerificationError('Invalid uploaded document path.',400);
     if(payload.replaceSubmittedAt&&!payload.licencePath&&!payload.selfiePath)throw new DriverVerificationError('Choose at least one new photo.',400);
     const current=await ensureCanSubmit(context,payload.replaceSubmittedAt);
-    const licencePath=payload.licencePath||(payload.replaceSubmittedAt?current?.licence_storage_path:undefined);
-    const selfiePath=payload.selfiePath||(payload.replaceSubmittedAt?current?.selfie_storage_path:undefined);
+    const reuseSaved=!!payload.replaceSubmittedAt||current?.status==='action_required';
+    const licencePath=payload.licencePath||(reuseSaved?current?.licence_storage_path:undefined);
+    const selfiePath=payload.selfiePath||(reuseSaved?current?.selfie_storage_path:undefined);
     if (typeof licencePath !== 'string' || typeof selfiePath !== 'string'
       || !uploadPathPattern(context.userId).test(licencePath)
       || !uploadPathPattern(context.userId).test(selfiePath)
@@ -124,13 +135,14 @@ async function handlePOST(request: Request) {
     const [licenceImage, selfieImage] = await Promise.all([
       readStoredImage(context, licencePath), readStoredImage(context, selfiePath),
     ]);
-    const automation: AutomatedVerification = (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY)
+    const rawAutomation: AutomatedVerification = (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY)
       ? await runAutomatedVerification(context, licenceImage, selfieImage, { declaredName: payload.declaredName?.trim() })
       : {
         state: 'unavailable', reasonCode: 'server_database_key_missing',
           faceMatchStatus: null, faceMatchScore: null, checkedAt: new Date().toISOString(),
         };
 
+    let automation:AutomatedVerification={...rawAutomation,manualReviewRequired:!!current?.reviewer_id||current?.automated_result?.manualReviewRequired===true};
     const result = await supabaseRequest<{
       id: string; status: string; submitted_at: string;
       old_licence_storage_path?: string | null; old_selfie_storage_path?: string | null;
@@ -146,10 +158,12 @@ async function handlePOST(request: Request) {
 
     if ((process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY)) {
       try {
+        automation=await preserveHumanReview(context,result.id,automation);
         await serviceRoleRequest(context, `/rest/v1/driver_verifications?id=eq.${result.id}&user_id=eq.${context.userId}&status=eq.pending&submitted_at=eq.${encodeURIComponent(result.submitted_at)}&licence_storage_path=eq.${encodeURIComponent(licencePath)}&selfie_storage_path=eq.${encodeURIComponent(selfiePath)}`, {
           method: 'PATCH',
           headers: { Prefer: 'return=minimal' },
           body: JSON.stringify({
+            ...automatedDecision(automation),
             automated_result: automation,
             automated_checked_at: automation.checkedAt,
             updated_at: automation.checkedAt,

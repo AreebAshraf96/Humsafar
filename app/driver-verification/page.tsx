@@ -16,7 +16,7 @@ type Application = {
 };
 
 const statusLabels: Record<Application['status'], string> = {
-  not_submitted: 'Not submitted', pending: 'Pending review', approved: 'Approved', rejected: 'Rejected', action_required: 'Action required',
+  not_submitted: 'Not checked yet', pending: 'Checks need another look', approved: 'Ready to drive', rejected: 'Please check your documents', action_required: 'A change is needed',
 };
 
 export default function DriverVerificationPage() {
@@ -55,7 +55,7 @@ export default function DriverVerificationPage() {
     event.preventDefault(); setError(''); setMessage('');
     const form = event.currentTarget;
     const formData = new FormData(form);
-    if(retaking ? !licenceFile&&!selfieFile : !licenceFile||!selfieFile){setError(retaking?'Take or choose at least one replacement photo.':'Select a licence image and a selfie before submitting.');return;}
+    if(application.status!=='action_required'&&(retaking ? !licenceFile&&!selfieFile : !licenceFile||!selfieFile)){setError(retaking?'Take or choose at least one replacement photo.':'Select a licence image and a selfie before submitting.');return;}
     setBusy(true);
     const uploadedPaths: string[] = [];
     try {
@@ -111,7 +111,7 @@ export default function DriverVerificationPage() {
       const submittedApplication = data as unknown as Application;
       setApplication(submittedApplication);
       setRetaking(false);
-      setMessage('Your documents were submitted. An administrator will check the licence and face comparison before deciding.');
+      setMessage(submittedApplication.status==='approved'?'Your photo checks passed. You’re ready to offer a ride.':submittedApplication.status==='action_required'?submittedApplication.review_reason||'Please follow the guidance below and try again.':'Your photos are saved. Check again or replace an unclear photo below.');
       setLicenceFile(null);setSelfieFile(null);
       form.reset(); setConsent(false);
     } catch (error) {
@@ -147,7 +147,7 @@ export default function DriverVerificationPage() {
       if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error : 'Could not retry automated checks.');
       const updated = data as unknown as Application;
       setApplication(current => ({ ...current, ...updated }));
-      setMessage(updated.automated_result?.state === 'unavailable' ? 'Face comparison is temporarily unavailable. Your application remains queued for manual review.' : updated.status === 'pending' ? 'The face comparison ran again. Your application remains pending for administrator review.' : 'Your application status has been updated.');
+      setMessage(updated.status==='approved'?'Your checks passed. You can offer a ride now.':updated.status==='action_required'?'Check the reason below, then update your details or replace the unclear photo.':updated.automated_result?.state==='unavailable'?'The checking service is temporarily unavailable. Your photos are saved; try again shortly.':updated.automated_result?.manualReviewRequired?'An earlier review needs a person to confirm it.':'The checks could not reach a decision. Try replacing the unclear photo.');
     } catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
   }
@@ -159,37 +159,34 @@ export default function DriverVerificationPage() {
     <Link className="verification-back" href="/"><ArrowLeft size={17}/> Back to Humsafar</Link>
     <section className="verification-card">
       <VerificationNav/>
-      <div className="verification-title"><span><ShieldCheck size={23}/></span><div><p className="eyebrow">DRIVER SAFETY</p><h1>Driver verification</h1></div></div>
-      <p className="verification-intro">Take photos or choose existing images. Automatic checks read licence details, compare the supplied name, check expiry and photo quality, and provide reasons for anything that needs attention. An administrator confirms the documents before approving driving access.</p>
-      <div className={`verification-status status-${application.status}`} role="status"><FileCheck2 size={20}/><div><strong>{statusLabels[application.status]}</strong>{application.submitted_at && <small>Submitted {new Date(application.submitted_at).toLocaleString('en-PK')}</small>}</div></div>
-      {application.automated_result && application.automated_result.state !== 'not_run' && <div className="banner" role="status">
-        <strong>{application.automated_result.state === 'unavailable' ? 'Automated face check unavailable' : 'Face comparison result'}</strong>
-        {application.automated_result.faceMatchStatus && <p>Selfie and licence photo: {application.automated_result.faceMatchStatus.replaceAll('_', ' ')}{typeof application.automated_result.faceMatchScore === 'number' ? ` · cosine similarity ${application.automated_result.faceMatchScore.toFixed(3)}` : ''}.</p>}
-        {application.automated_result.reasonCode && <p>Reason: {application.automated_result.reasonCode.replaceAll('_', ' ')}.</p>}
-        <p>An administrator must review the licence expiry and details before approval.</p>
-      </div>}
-      {application.automated_result?.documentChecks&&<div className="banner"><strong>Automatic document checks</strong><ul>{application.automated_result.documentChecks.reasons.map((reason,index)=><li key={index}>{reason}</li>)}</ul><p>Expiry read from document: {application.automated_result.documentChecks.expiryDate||'Could not read confidently'}</p><p>Final driver approval requires administrator review.</p></div>}
-      {application.status==='pending'&&needsClearerPhoto&&!retaking&&<div className="banner error" role="alert"><strong>Please take another clear photo</strong><p>Some licence details could not be read confidently. Show the whole licence, including the expiry date, in good light without glare. Replace only the unclear photo; your other photo will be kept.</p><button type="button" className="primary" onClick={()=>{setRetaking(true);setError('');setMessage('')}}>Retake / replace photos</button><p>Your request remains pending. You can also wait for administrator review.</p></div>}
-      {application.review_reason && <div className="banner error" role="alert"><strong>Reviewer feedback</strong><p>{application.review_reason}</p>{application.reviewed_at && <small>Reviewed {new Date(application.reviewed_at).toLocaleString('en-PK')}</small>}</div>}
-      {application.status === 'approved' && <div className="banner verification-approved"><CheckCircle2 size={18}/> Your driver profile is approved. You can publish rides now.</div>}
+      <div className="verification-title"><span><ShieldCheck size={23}/></span><div><p className="eyebrow">DRIVER SAFETY</p><h1>Get ready to drive</h1></div></div>
+      <p className="verification-intro">Add your driving licence and a selfie. We’ll read the licence details, check the expiry date and compare the photos. Complete checks can be accepted automatically; if something is unclear, we’ll tell you what to change.</p>
+      <div className={`verification-status status-${application.status}`} role="status"><FileCheck2 size={20}/><div><strong>{statusLabels[application.status]}</strong>{application.submitted_at&&<small>Last submitted {new Date(application.submitted_at).toLocaleString('en-PK')}</small>}</div></div>
+      {application.automated_result?.manualReviewRequired&&<div className="banner">An earlier document review needs a person to confirm it. Automatic checks are saved, but won’t overwrite that review.</div>}
+      {application.automated_result?.state==='unavailable'&&<div className="banner" role="status"><strong>We couldn’t finish checking your photos</strong><p>Your photos are saved. Try “Check again” in a moment. A clearer photo will not fix a service connection problem.</p></div>}
+      {checks&&<div className="verification-checklist"><h2>Your checks</h2><div><span>{checks.nameStatus==='consistent'?'✓':'○'}</span><p><strong>Name on licence</strong><small>{checks.nameStatus==='consistent'?'Matches the name you entered':checks.nameStatus==='different'?'Check your spelling against the card':'We need a clearer view of the printed name'}</small></p></div><div><span>{checks.expiryStatus==='valid'?'✓':'○'}</span><p><strong>Licence expiry</strong><small>{checks.expiryDate?`${checks.expiryStatus==='expired'?'Expired':'Read as'} ${new Date(checks.expiryDate+'T12:00:00Z').toLocaleDateString('en-PK',{day:'numeric',month:'long',year:'numeric'})}`:'We need a clear view of the expiry label and date'}</small></p></div><div><span>{checks.licenceNumberPresent?'✓':'○'}</span><p><strong>Licence number</strong><small>{checks.licenceNumberPresent?'Located on the card':'Keep the licence number uncovered'}</small></p></div><div><span>{application.automated_result?.faceMatchStatus==='match'?'✓':'○'}</span><p><strong>Photo comparison</strong><small>{application.automated_result?.faceMatchStatus==='match'?'The submitted photos matched':'Use a clear licence portrait and a fresh selfie showing only you'}</small></p></div></div>}
+      {application.status==='pending'&&needsClearerPhoto&&!retaking&&<div className="banner error" role="alert"><strong>Please take another photo</strong><p>Keep the whole licence in the frame, with its text sharp and no glare. You can replace just the unclear photo.</p><button type="button" className="primary" onClick={()=>{setRetaking(true);setError('');setMessage('')}}>Replace a photo</button></div>}
+      {application.review_reason&&application.status!=='approved'&& <div className="banner error" role="alert"><strong>What to change</strong><p>{application.review_reason}</p>{application.reviewed_at && <small>Reviewed {new Date(application.reviewed_at).toLocaleString('en-PK')}</small>}</div>}
+      {application.status === 'approved' && <div className="banner verification-approved"><CheckCircle2 size={18}/> Your photo checks passed. You can offer a ride now.</div>}
       {loading ? <p className="muted">Loading your status…</p> : canSubmit ? <form className="verification-form" onSubmit={submit}>
         {retaking&&<div className="banner"><strong>Replace unclear photos</strong><p>Take or choose a new licence photo, selfie, or both. Any photo you leave unchanged will be kept.</p><button type="button" className="subtle" onClick={()=>{setRetaking(false);setLicenceFile(null);setSelfieFile(null);setError('')}}>Cancel replacement</button></div>}
         <div className="formgrid">
+          {application.status==='action_required'&&<p className="muted span2">Your previous photos are saved. Replace only what needs changing, or correct your name and check again.</p>}
           <PhotoInput id="licence-image" label="Driving licence image" facing="environment" file={licenceFile} onChange={setLicenceFile} onProcessing={active=>setProcessingPhotos(current=>({...current,licence:active}))}/>
           <PhotoInput id="selfie-image" label="Selfie" facing="user" file={selfieFile} onChange={setSelfieFile} onProcessing={active=>setProcessingPhotos(current=>({...current,selfie:active}))}/>
-          <label className="field span2">Full name as printed on licence<input name="declaredName" value={declaredName} onChange={event=>setDeclaredName(event.target.value)} autoComplete="name" required minLength={2} maxLength={100}/><small>Used to compare the printed text with the name you provide. This does not verify identity.</small></label>
+          <label className="field span2">Full name as printed on licence<input name="declaredName" value={declaredName} onChange={event=>setDeclaredName(event.target.value)} autoComplete="name" required minLength={2} maxLength={100}/><small>Use the same spelling and full name shown on the card.</small></label>
           <label className="field span2">Vehicle registration number<input name="vehicleRegistration" required minLength={3} maxLength={20} pattern="[A-Za-z0-9 -]{3,20}" value={registration} onChange={e=>setRegistration(e.target.value.toUpperCase())} placeholder="e.g. ABC-123"/><small>Use the registration number of the vehicle you intend to drive.</small></label>
         </div>
-        <label className="verification-consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> I consent to Humsafar securely storing my documents and processing them on its self-hosted service to read licence details, check expiry and image quality, and compare the submitted photos. An administrator will check the licence expiry and details before deciding. This is not official government authentication.</label>
+        <label className="verification-consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> I agree to Humsafar securely storing these photos and using them to read licence details, check expiry and compare the photos.</label>
         {error && <p className="banner error" role="alert">{error}</p>}{message && <p className="banner" role="status">{message}</p>}
-        <button className="primary" disabled={busy||!consent||Object.values(processingPhotos).some(Boolean)}>{busy?'Uploading securely…':retaking?'Submit replacement photos':application.status==='not_submitted'?'Submit for review':'Resubmit for review'}</button>
+        <button className="primary" disabled={busy||!consent||Object.values(processingPhotos).some(Boolean)}>{busy?'Uploading securely…':retaking?'Check replacement photos':application.status==='not_submitted'?'Check my documents':'Check documents again'}</button>
       </form> : application.status === 'pending' ? <>
-        <p className="muted">Your application is in the review queue. You can replace unclear photos while it is pending.</p>
+        <p className="muted">Your photos are saved. You can run the checks again or replace a photo.</p>
         {!needsClearerPhoto&&<button type="button" className="outline" onClick={()=>{setRetaking(true);setError('');setMessage('')}}>Replace photos</button>}
-        {application.automation_available && (application.automated_result?.state === 'unavailable'||!application.automated_result?.documentChecks||application.automated_result?.documentChecks?.state === 'unavailable') && <><label className="field">Full name as printed on licence<input value={declaredName} onChange={event=>setDeclaredName(event.target.value)} autoComplete="name" maxLength={100}/></label><button type="button" className="primary" disabled={busy} onClick={retryAutomation}>{busy ? 'Running automatic checks…' : 'Run automatic checks'}</button></>}
+        {application.automation_available&& <><label className="field">Full name as printed on licence<input value={declaredName} onChange={event=>setDeclaredName(event.target.value)} autoComplete="name" maxLength={100}/></label><button type="button" className="primary" disabled={busy} onClick={retryAutomation}>{busy ? 'Running automatic checks…' : 'Check again'}</button></>}
         {error && <p className="banner error" role="alert">{error}</p>}{message && <p className="banner" role="status">{message}</p>}
       </> : null}
-      <p className="verification-retention">Privacy: documents stay in private storage, are available only to you and authorized reviewers, and are eligible for deletion 90 days after approval or rejection. You can contact Humsafar to request earlier deletion.</p>
+      <p className="verification-retention">These photo checks do not authenticate government records. Privacy: your documents stay in private storage, are available only to you and authorized reviewers, and are eligible for deletion 90 days after approval or rejection. You can contact Humsafar to request earlier deletion.</p>
     </section>
   </main>;
 }

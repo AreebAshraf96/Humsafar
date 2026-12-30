@@ -8,7 +8,7 @@ export function inKarachi(lat:unknown,lng:unknown):boolean {
 export function validatePlace(value:unknown):Place {
  if(!value||typeof value!=='object')throw new Error('Select and confirm a Karachi location from the dropdown or map.');
  const p=value as Record<string,unknown>;
- if(!inKarachi(p.lat,p.lng))throw new Error('Choose a location inside the Karachi pilot area.');
+ if(!inKarachi(p.lat,p.lng))throw new Error('Choose a location within the Karachi service area.');
  for(const [key,max] of [['id',140],['label',160],['address',250]] as const){if(typeof p[key]!=='string'||(p[key] as string).length>max||(key!=='address'&&!(p[key] as string).trim()))throw new Error('The selected location is invalid. Please choose it again.');}
  if(p.source!=='photon'&&p.source!=='pin')throw new Error('Invalid location source.');
  return {id:(p.id as string).trim(),label:(p.label as string).trim(),address:(p.address as string).trim(),lat:p.lat as number,lng:p.lng as number,source:p.source};
@@ -31,7 +31,7 @@ export function photonPlaces(data:unknown):Place[] {
  return places.slice(0,6);
 }
 export function mapPin(lat:number,lng:number):Place {
- if(!inKarachi(lat,lng))throw new Error('Choose a location inside the Karachi pilot area.');
+ if(!inKarachi(lat,lng))throw new Error('Choose a location within the Karachi service area.');
  return {id:`pin:${lat.toFixed(6)},${lng.toFixed(6)}`,label:'',address:'User-selected meeting point; address not verified',lat,lng,source:'pin'};
 }
 export function distanceKm(a:Pick<Place,'lat'|'lng'>,b:Pick<Place,'lat'|'lng'>):number {

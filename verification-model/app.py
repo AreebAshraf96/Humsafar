@@ -13,7 +13,7 @@ import numpy as np
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from PIL import Image, ImageOps, UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
-from document_checks import document_checks, load_ocr
+from document_checks import document_checks, load_ocr, ocr_available
 
 ROOT = Path(__file__).resolve().parent
 MODEL_DIR = ROOT / "models"
@@ -54,7 +54,7 @@ def load_models() -> None:
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok" if face_detector is not None and face_recognizer is not None else "starting"}
+    return {"status": "ok" if face_detector is not None and face_recognizer is not None else "starting", "documentReading":"ready" if ocr_available() else "unavailable"}
 
 
 async def read_image(upload: UploadFile) -> np.ndarray:

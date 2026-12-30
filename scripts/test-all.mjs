@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-for(const name of ['platform','performance-api','photo-webp','carpool','api','auth','push','locations','road-route','route-matching','route-ranker','verification','review-fixes','verification-api','photo-retake','verification-validation','demo']) {
+for(const name of ['platform','performance-api','photo-webp','carpool','api','auth','push','locations','road-route','route-matching','route-ranker','verification','review-fixes','verification-api','verification-auto','photo-retake','verification-validation','demo']) {
  const result=spawnSync(process.execPath,[`scripts/test-${name}.mjs`],{stdio:'inherit'});
  if(result.status!==0)process.exit(result.status||1);
 }
