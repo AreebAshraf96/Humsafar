@@ -1,3 +1,4 @@
+import {readSharedTrip} from '@/lib/shared-trip';
 import {observeApi} from '@/lib/api-observability';
 import { waitUntil } from 'cloudflare:workers';
 import { supabaseRpc, ApiError } from '@/lib/supabase-server';
@@ -72,7 +73,7 @@ async function handlePOST(request: Request) {
         input={...input,expectedVersion:plan.version};
       }
     }
-    const result = await supabaseRpc(request, 'humsafar_api', { p_action: input.action, p_input: input });
+    const result = input.action==='track'?await readSharedTrip(request,input.token):await supabaseRpc(request, 'humsafar_api', { p_action: input.action, p_input: input });
     const events = result._notifications || [];
     delete result._notifications;
     if (events.length) waitUntil(Promise.allSettled(events.map(sendHumsafarNotification)));

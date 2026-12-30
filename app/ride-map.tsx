@@ -4,8 +4,9 @@ import type {Map as LibreMap,Marker,GeoJSONSource} from 'maplibre-gl';
 import {KARACHI} from '@/lib/locations';
 const journeyPadding=(width:number)=>width>640?{left:width>900?490:430,right:40,top:60,bottom:60}:50;
 
-export default function RideMap({lat,lng,active=false,onPick,route,compact=false,end}:{lat?:number|null;lng?:number|null;active?:boolean;onPick?:(lat:number,lng:number)=>void;route?:[number,number][];compact?:boolean;end?:{lat:number;lng:number}|null}){
+export default function RideMap({lat,lng,active=false,onPick,route,compact=false,end,vehicle=false}:{lat?:number|null;lng?:number|null;active?:boolean;onPick?:(lat:number,lng:number)=>void;route?:[number,number][];compact?:boolean;vehicle?:boolean;end?:{lat:number;lng:number}|null}){
  const element=useRef<HTMLDivElement>(null),map=useRef<LibreMap|null>(null),marker=useRef<Marker|null>(null),[failed,setFailed]=useState(false),[ready,setReady]=useState(false),[mapSize,setMapSize]=useState('');
+ const vehicleRef=useRef(vehicle);
  const pickRef=useRef(onPick);useEffect(()=>{pickRef.current=onPick},[onPick]);
  useEffect(()=>{
   let disposed=false;let resizeObserver:ResizeObserver|undefined;
@@ -29,9 +30,11 @@ export default function RideMap({lat,lng,active=false,onPick,route,compact=false
   if(!active||lat==null||lng==null){marker.current?.remove();marker.current=null;return}
   let disposed=false;
   import('maplibre-gl').then(L=>{if(disposed||map.current!==view)return;
-   if(marker.current)marker.current.setLngLat([lng,lat]);else{marker.current=new L.Marker({color:'#087e82'}).setLngLat([lng,lat]).addTo(view);if(!compact||!end)view.easeTo({center:[lng,lat],zoom:15,duration:500,offset:compact&&view.getContainer().clientWidth>640?[180,0]:[0,0]})}
+   if(vehicleRef.current!==vehicle){marker.current?.remove();marker.current=null;vehicleRef.current=vehicle}
+   const car=vehicle?document.createElement('div'):undefined;if(car){car.className='trip-vehicle-marker';car.setAttribute('aria-label','Last shared driver position');car.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 1.5-4h11L19 8M4 8h16v10H4zM7 18v2m10-2v2M7 12h.01M17 12h.01M4 8l-2 1m18-1 2 1"/></svg>'}
+   if(marker.current)marker.current.setLngLat([lng,lat]);else{marker.current=new L.Marker({color:'#087e82',...(car?{element:car}:{})}).setLngLat([lng,lat]).addTo(view);if(!compact||!end)view.easeTo({center:[lng,lat],zoom:15,duration:500,offset:compact&&view.getContainer().clientWidth>640?[180,0]:[0,0]})}
   });return()=>{disposed=true};
- },[lat,lng,active,ready,compact,end]);
+ },[lat,lng,active,ready,compact,end,vehicle]);
  useEffect(()=>{
   const view=map.current;if(!view||!ready)return;
   const data={type:'Feature' as const,properties:{},geometry:{type:'LineString' as const,coordinates:route||[]}};

@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import {loadTs} from './testing/load-ts.mjs';
+const {parsePlace}=await loadTs('lib/locations.ts');
+const {trackingContext,canShowArrival}=await loadTs('lib/live-trip.ts',{parsePlace});
+const {nextTripAction}=await loadTs('lib/trip.ts');
+const now=1900000000000,point=(lat,lng)=>JSON.stringify({id:'sample',label:'Sample',address:'',source:'pin',lat,lng});
+const ride={id:'trip-1',status:'enroute',origin_point:point(24.8021,67.0303),destination_point:point(24.864,67.061),sharing:1,lat:24.82,lng:67.04,accuracy:15,updated:now-1000};
+let c=trackingContext(ride,now);assert.equal(c.live,true);assert.equal(c.pickup,true);assert.equal(c.target.lat,24.8021);assert.equal(c.from.lat,24.82);assert.equal(canShowArrival(c,now-10000,now,false),true);
+for(const patch of [{updated:now-46000},{updated:now+11000},{accuracy:201},{accuracy:undefined},{sharing:0},{lat:NaN},{lng:181},{status:'ended'},{status:'cancelled'},{status:'scheduled'}]){c=trackingContext({...ride,...patch},now);assert.equal(c.live,false,JSON.stringify(patch));assert.equal(canShowArrival(c,now-1000,now,false),false)}
+c=trackingContext(ride,0);assert.equal(c.live,false,'No arrival prediction before the client clock initializes');
+c=trackingContext(ride,now);assert.equal(canShowArrival(c,now-60001,now,false),false);assert.equal(canShowArrival(c,now-1000,now,true),false);assert.equal(canShowArrival(c,now+1,now,false),false);
+assert.notEqual(c.identity,trackingContext({...ride,updated:now-60000},now).identity,'Old live estimate cannot attach to a planned fallback');
+assert.notEqual(c.identity,trackingContext({...ride,status:'started'},now).identity,'Pickup estimate cannot attach to destination');
+assert.equal(trackingContext({...ride,status:'started'},now).target.lat,24.864);
+assert.equal(trackingContext({...ride,status:'ended'},now).position,null,'Terminal trips cannot retain a shared position');
+assert.equal(trackingContext({...ride,status:'cancelled'},now).position,null);
+assert.equal(trackingContext(undefined,now).from,null);
+for(const [status,next] of [['scheduled','enroute'],['enroute','arrived'],['arrived','started'],['started','ended']])assert.equal(nextTripAction[status].status,next);
+assert.equal(nextTripAction.ended,undefined);assert.equal(nextTripAction.cancelled,undefined);
+console.log('Live trip checks passed: fresh GPS, inaccurate/stale/future positions, terminal privacy, clock initialization, estimate expiry/errors, pickup/destination isolation and lifecycle controls.');
